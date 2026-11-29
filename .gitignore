@@ -10,6 +10,7 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+coverage
 *.local
 
 # Editor directories and files
@@ -26,6 +27,7 @@ dist-ssr
 # AI agent & planning files
 .agent/
 .agents/
+.playwright-mcp/
 task_plan.md
 findings.md
 progress.md

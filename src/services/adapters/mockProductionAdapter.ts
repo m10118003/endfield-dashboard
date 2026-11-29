@@ -9,9 +9,8 @@ import {
   type Unsubscribe,
 } from '@/services/productionAdapter'
 import { MockServer } from '@/services/simulator/mockServer'
-import { calcMaxCap, calcTheoreticalOutput } from '@/domain/legacyCapacity'
-import { resolveShift } from '@/domain/shiftCalendar'
-import { clampCount, type CycleSeconds } from '@/domain/trajectory'
+import { SHIFT_SECONDS, resolveShift } from '@/domain/shiftCalendar'
+import { calcSegmentTarget, clampCount, type CycleSeconds } from '@/domain/trajectory'
 
 export interface MockProductionAdapterOptions {
   server?: MockServer
@@ -78,11 +77,19 @@ export class MockProductionAdapter implements ProductionAdapter {
 
   async getSnapshot(lineId: string): Promise<LineSnapshot> {
     const shift = resolveShift(this.simNow)
-    const maxCap = calcMaxCap(this.cycleSeconds)
-    const theoretical = calcTheoreticalOutput(
-      shift.shiftStartTime,
-      this.simNow,
-      this.cycleSeconds,
+    const maxCap = Math.floor(SHIFT_SECONDS / this.cycleSeconds)
+    const theoretical = Math.min(
+      calcSegmentTarget(
+        {
+          id: `${shift.shiftKey}#mock`,
+          kind: 'PRODUCTION',
+          startTime: shift.shiftStartTime,
+          endTime: shift.shiftEndTime,
+          cycleSeconds: this.cycleSeconds,
+        },
+        this.simNow,
+      ),
+      maxCap,
     )
     const rawCount = this.rawCountOverride ?? theoretical
     const count = clampCount(rawCount, maxCap)
