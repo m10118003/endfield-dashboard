@@ -1,5 +1,5 @@
 import * as echarts from 'echarts/core'
-import { LineChart } from 'echarts/charts'
+import { LineChart, type LineSeriesOption } from 'echarts/charts'
 import {
   GridComponent,
   LegendComponent,
@@ -7,6 +7,12 @@ import {
   MarkLineComponent,
   MarkPointComponent,
   TooltipComponent,
+  type GridComponentOption,
+  type LegendComponentOption,
+  type MarkAreaComponentOption,
+  type MarkLineComponentOption,
+  type MarkPointComponentOption,
+  type TooltipComponentOption,
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 
@@ -20,6 +26,16 @@ echarts.use([
   MarkLineComponent,
   CanvasRenderer,
 ])
+
+export type TrajectoryChartOption = echarts.ComposeOption<
+  | LineSeriesOption
+  | GridComponentOption
+  | TooltipComponentOption
+  | LegendComponentOption
+  | MarkAreaComponentOption
+  | MarkLineComponentOption
+  | MarkPointComponentOption
+>
 
 export { echarts }
 export default echarts
