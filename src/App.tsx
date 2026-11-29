@@ -1,6 +1,13 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { ExternalLink, Monitor, Tablet } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import {
+  navigateToRoute,
+  openRouteInNewTab,
+  shouldShowSimulator,
+  useHashRoute,
+} from '@/app/hashRouter'
 import { TopBarControls } from '@/components/TopBarControls'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,13 +36,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import {
-  ANDON_ISSUES,
-  buildShiftSummary,
-  createDemoScenario,
-  transition,
-  type LineState,
-} from '@/domain/lineStateMachine'
+import { ANDON_ISSUES, buildShiftSummary } from '@/domain/lineStateMachine'
 import { formatLocalTime, getNextShift } from '@/domain/shiftCalendar'
 import {
   PRODUCT_MODELS,
@@ -48,35 +49,40 @@ import {
   detectTrajectoryLagIntervals,
   type ChartAlertMarker,
 } from '@/features/board/chart/buildTrajectoryOption'
+import { AlertBanner } from '@/features/board/components/AlertBanner'
 import { KpiCards } from '@/features/board/components/KpiCards'
 import { deriveKpiMetrics, formatDowntime } from '@/features/board/components/kpiMetrics'
+import { IssueReportFab } from '@/features/operator/components/IssueReportFab'
+import { SimulatorPanel } from '@/features/simulator/components/SimulatorPanel'
 import { buildLocalizedChartLabels } from '@/i18n'
-import { MockProductionAdapter } from '@/services/adapters/mockProductionAdapter'
-import { AdapterNetworkError, type AndonReport } from '@/services/productionAdapter'
+import { AndonStore, type RaiseAlertInput } from '@/store/andonStore'
 import { useTheme } from '@/theme/ThemeProvider'
 
 export function App() {
+  const role = useHashRoute()
+  const isBoard = role === 'board'
   const { theme } = useTheme()
   const { t, i18n } = useTranslation()
 
-  const initialDemo = useMemo(() => createDemoScenario(), [])
-  const adapterRef = useRef<MockProductionAdapter | null>(null)
-  if (!adapterRef.current) {
-    adapterRef.current = new MockProductionAdapter({
-      cycleSeconds: 15,
-      simNow: initialDemo.simNow,
-      online: true,
-    })
-  }
+  // 依目前路由角色建立專屬 Store（board 模式啟用 BroadcastChannel readOnly 嚴格唯讀）
+  const store = useMemo(() => new AndonStore({ role }), [role])
+  useEffect(() => () => store.dispose(), [store])
 
-  const [lineState, setLineState] = useState<LineState>(initialDemo.state)
-  const [simNow, setSimNow] = useState<number>(initialDemo.simNow)
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot)
+  const { lineState, simNow, isOnline, outboxItems, clock, lastSummary, countdownSeconds } = snapshot
+
   const [pendingModelId, setPendingModelId] = useState<string | null>(null)
-  const [isOnline, setIsOnline] = useState(true)
-  const [outboxCount, setOutboxCount] = useState(0)
   const [handoverOpen, setHandoverOpen] = useState(false)
 
-  const { shift, segments, actualSeries, alertLog } = lineState.ctx
+  const showSimulator = useMemo(
+    () =>
+      typeof window !== 'undefined'
+        ? shouldShowSimulator(window.location.search, window.location.hash)
+        : false,
+    [role],
+  )
+
+  const { shift, segments, actualSeries, alertLog, activeAlerts } = lineState.ctx
   const nextShift = useMemo(() => getNextShift(shift), [shift])
 
   const chartAlerts: ChartAlertMarker[] = useMemo(
@@ -91,10 +97,7 @@ export function App() {
     [alertLog],
   )
 
-  const chartLabels = useMemo(
-    () => buildLocalizedChartLabels(t),
-    [t, i18n.language],
-  )
+  const chartLabels = useMemo(() => buildLocalizedChartLabels(t), [t, i18n.language])
 
   const trajectoryPoints = useMemo(
     () =>
@@ -112,8 +115,8 @@ export function App() {
   const kpi = useMemo(() => deriveKpiMetrics(lineState, simNow), [lineState, simNow])
 
   const previewSummary = useMemo(
-    () => buildShiftSummary(lineState.ctx, simNow),
-    [lineState.ctx, simNow],
+    () => lastSummary ?? buildShiftSummary(lineState.ctx, simNow),
+    [lastSummary, lineState.ctx, simNow],
   )
 
   const currentModelId =
@@ -124,143 +127,141 @@ export function App() {
         : ''
 
   const pendingModel = pendingModelId ? findProductModel(pendingModelId) : undefined
-
   const shiftLabel = t(`shifts.${shift.shiftId}`)
   const nextShiftLabel = t(`shifts.${nextShift.shiftId}`)
 
+  const summaryDialogOpen = handoverOpen || lastSummary !== null
+
+  function handleCloseSummary() {
+    setHandoverOpen(false)
+    store.dismissSummary()
+  }
+
   function handleModelSelectChange(modelId: string) {
-    if (modelId === currentModelId) return
+    if (isBoard || !isOnline || modelId === currentModelId) return
     setPendingModelId(modelId)
   }
 
   function confirmModelSwitch(mode: 'IMMEDIATE' | 'CHANGEOVER') {
     if (!pendingModelId || !pendingModel) return
-    const nextAt = Math.min(simNow + 60_000, shift.shiftEndTime - 1)
-    setLineState((prev) => {
-      if (prev.status === 'STANDBY') {
-        return transition(prev, {
-          type: 'START_PRODUCTION',
-          at: nextAt,
-          modelId: pendingModelId,
-        })
-      }
-      return transition(prev, {
-        type: 'CHANGE_MODEL',
-        at: nextAt,
-        modelId: pendingModelId,
-        mode,
-      })
-    })
-    setSimNow(nextAt)
-    adapterRef.current?.setCycleSeconds(pendingModel.defaultCycleSeconds)
-    toast.success(
-      mode === 'CHANGEOVER'
-        ? t('toast.enteredChangeover', {
-            model: pendingModel.name,
-            seconds: pendingModel.defaultCycleSeconds,
-          })
-        : t('toast.switchedImmediate', {
-            model: pendingModel.name,
-            seconds: pendingModel.defaultCycleSeconds,
-          }),
-    )
+    const ok = store.switchModel(pendingModelId, mode)
+    if (ok) {
+      toast.success(
+        mode === 'CHANGEOVER'
+          ? t('toast.enteredChangeover', {
+              model: pendingModel.name,
+              seconds: pendingModel.defaultCycleSeconds,
+            })
+          : t('toast.switchedImmediate', {
+              model: pendingModel.name,
+              seconds: pendingModel.defaultCycleSeconds,
+            }),
+      )
+    }
     setPendingModelId(null)
   }
 
   function handleCompleteChangeover() {
     if (lineState.status !== 'CHANGEOVER') return
-    const nextAt = Math.min(simNow + 10 * 60_000, shift.shiftEndTime - 1)
-    setLineState((prev) => transition(prev, { type: 'COMPLETE_CHANGEOVER', at: nextAt }))
-    setSimNow(nextAt)
-    toast.success(t('toast.completedChangeover', { model: lineState.pending.modelName }))
+    const targetName = lineState.pending.modelName
+    if (store.completeChangeover()) {
+      toast.success(t('toast.completedChangeover', { model: targetName }))
+    }
   }
 
-  function handleToggleNetwork() {
+  async function handleSubmitIssue(input: RaiseAlertInput) {
+    await store.raiseAlert(input)
+    const issueName = t(`issues.${input.code}`)
+    if (isOnline) {
+      toast.success(t('toast.alertSubmittedOnline', { issue: issueName }))
+    } else {
+      toast.warning(t('toast.alertQueuedOffline', { issue: issueName }))
+    }
+  }
+
+  async function handleResolveAlert(alertId: string) {
+    await store.resolveAlert(alertId)
+    toast.success(t('toast.alertResolved'))
+  }
+
+  async function handleToggleNetwork() {
     const nextOnline = !isOnline
-    setIsOnline(nextOnline)
-    adapterRef.current?.setOnline(nextOnline)
+    const prevOutbox = outboxItems.length
+    await store.setOnline(nextOnline)
     if (!nextOnline) {
       toast.warning(t('toast.offlineEnabled'))
     } else {
-      const flushed = outboxCount
-      setOutboxCount(0)
       toast.success(
-        flushed > 0
-          ? t('toast.onlineRestoredFlushed', { count: flushed })
+        prevOutbox > 0
+          ? t('toast.onlineRestoredFlushed', { count: prevOutbox })
           : t('toast.onlineRestored'),
       )
     }
   }
 
-  async function handleRaiseSampleAndon() {
-    const adapter = adapterRef.current
-    if (!adapter) return
-    const nextAt = Math.min(simNow + 60_000, shift.shiftEndTime - 1)
-    const alertId = `alert-${nextAt}`
-    const report: AndonReport = {
-      idempotencyKey: `idem-${nextAt}`,
-      alertId,
-      action: 'RAISE',
-      type: 'EQUIPMENT',
-      lineId: 'LINE-A1',
-      stationId: 'ST-03',
-      occurredAt: nextAt,
-      note: t('issues.EQUIPMENT_FAULT'),
-    }
-    setLineState((prev) =>
-      transition(prev, {
-        type: 'RAISE_ALERT',
-        at: nextAt,
-        alertId,
-        code: 'EQUIPMENT_FAULT',
-        note: report.note,
-      }),
-    )
-    setSimNow(nextAt)
-    try {
-      await adapter.submitAndonReport(report)
-      toast.success(t('toast.alertSubmittedOnline'))
-    } catch (err) {
-      if (err instanceof AdapterNetworkError) {
-        setOutboxCount((c) => c + 1)
-        toast.error(t('toast.alertQueuedOffline'))
-      }
+  function handleLoadDemo() {
+    store.loadDemoScenario()
+    toast.info(t('toast.demoReset'))
+  }
+
+  function handleMidShiftSwitch() {
+    if (store.simulateMidShiftSwitch()) {
+      toast.success(t('toast.midShiftSwitched'))
     }
   }
 
-  function handleResetDemo() {
-    const fresh = createDemoScenario()
-    setLineState(fresh.state)
-    setSimNow(fresh.simNow)
-    toast.info(t('toast.demoReset'))
+  function handleShiftCountdown() {
+    store.triggerShiftCountdown()
+    toast.info(t('toast.countdownStarted'))
   }
 
   return (
     <TooltipProvider>
-      <div className="min-h-screen bg-background text-foreground p-4 sm:p-6">
+      <div className="min-h-screen bg-background text-foreground px-4 pt-4 pb-24 sm:px-6 sm:pt-6">
         <Toaster position="top-right" richColors />
 
-        <div className="mx-auto max-w-6xl space-y-6">
-          {/* 頂部看板標題列（右側固定主題與 繁中/EN 精簡切換鈕） */}
+        <div className="mx-auto max-w-6xl space-y-5">
+          {/* 頂部標題與跨模式控制列 */}
           <header className="space-y-3 border-b border-border pb-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
                     {t('app.title')}
                   </h1>
-                  <Badge variant={isOnline ? 'default' : 'destructive'} className="shrink-0">
-                    {isOnline ? t('app.online') : t('app.offline', { count: outboxCount })}
+                  <Badge variant="outline" className="shrink-0 gap-1 text-xs">
+                    {isBoard ? (
+                      <Monitor className="size-3" />
+                    ) : (
+                      <Tablet className="size-3" />
+                    )}
+                    <span>{isBoard ? t('app.modeBoard') : t('app.modeOperator')}</span>
                   </Badge>
+                  <Badge variant={isOnline ? 'default' : 'destructive'} className="shrink-0 tabular-nums">
+                    {isOnline
+                      ? t('app.online')
+                      : t('app.offline', { count: outboxItems.length })}
+                  </Badge>
+                  {clock.speed > 1 && (
+                    <Badge variant="secondary" className="shrink-0 tabular-nums">
+                      {t('app.speedBadge', { speed: clock.speed })}
+                    </Badge>
+                  )}
+                  {countdownSeconds !== null && (
+                    <Badge variant="destructive" className="shrink-0 animate-pulse tabular-nums">
+                      {t('app.countdownBadge', { seconds: countdownSeconds })}
+                    </Badge>
+                  )}
                   {lagIntervals.length > 0 && (
-                    <Badge variant="destructive" className="shrink-0">
+                    <Badge variant="destructive" className="shrink-0 tabular-nums">
                       {t('app.lagBadge', { count: lagIntervals.length })}
                     </Badge>
                   )}
                 </div>
+
                 <p className="mt-1 text-sm text-muted-foreground tabular-nums">
                   {t('app.subtitle', {
-                    lineId: 'LINE-A1',
+                    lineId: store.lineId,
                     date: shift.businessDate,
                     shift: shiftLabel,
                     start: formatLocalTime(shift.shiftStartTime),
@@ -270,55 +271,88 @@ export function App() {
                 </p>
               </div>
 
-              <TopBarControls />
+              <div className="flex flex-wrap items-center gap-1.5">
+                {isBoard ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => navigateToRoute('operator')}
+                    className="h-8 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground whitespace-nowrap"
+                  >
+                    <Tablet className="size-3.5 shrink-0" />
+                    <span>{t('app.switchToOperator')}</span>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openRouteInNewTab('board')}
+                    className="h-8 gap-1.5 px-2.5 text-xs whitespace-nowrap"
+                  >
+                    <ExternalLink className="size-3.5 shrink-0" />
+                    <span>{t('app.openBoardTab')}</span>
+                  </Button>
+                )}
+                <TopBarControls />
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <Select value={currentModelId} onValueChange={handleModelSelectChange}>
-                <SelectTrigger className="w-[240px]" aria-label={t('app.modelSelectLabel')}>
-                  <SelectValue placeholder={t('app.modelSelectPlaceholder')} />
-                </SelectTrigger>
-                <SelectContent>
-                  {PRODUCT_MODELS.map((m) => (
-                    <SelectItem key={m.id} value={m.id}>
-                      {m.name} ({m.defaultCycleSeconds}s · {calcUnitsPerHour(m.defaultCycleSeconds)}/h)
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            {/* 產線操作端專屬控制列（#/board 大螢幕模式嚴格隱藏以貫徹唯讀） */}
+            {!isBoard && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Select
+                  value={currentModelId}
+                  onValueChange={handleModelSelectChange}
+                  disabled={!isOnline}
+                >
+                  <SelectTrigger
+                    className="w-[240px]"
+                    aria-label={t('app.modelSelectLabel')}
+                    title={!isOnline ? t('app.offlineDisabledHint') : undefined}
+                  >
+                    <SelectValue placeholder={t('app.modelSelectPlaceholder')} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PRODUCT_MODELS.map((m) => (
+                      <SelectItem key={m.id} value={m.id}>
+                        {m.name} ({m.defaultCycleSeconds}s · {calcUnitsPerHour(m.defaultCycleSeconds)}/h)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
 
-              {lineState.status === 'CHANGEOVER' && (
-                <Button size="sm" variant="default" onClick={handleCompleteChangeover}>
-                  {t('app.completeChangeover')}
+                {lineState.status === 'CHANGEOVER' && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!isOnline}
+                    onClick={handleCompleteChangeover}
+                  >
+                    {t('app.completeChangeover')}
+                  </Button>
+                )}
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setHandoverOpen(true)}
+                >
+                  {t('app.handoverSummary')}
                 </Button>
-              )}
-
-              <Button
-                size="sm"
-                variant={isOnline ? 'outline' : 'destructive'}
-                onClick={handleToggleNetwork}
-              >
-                {isOnline ? t('app.simulateOffline') : t('app.restoreOnline')}
-              </Button>
-
-              <Button size="sm" variant="secondary" onClick={handleRaiseSampleAndon}>
-                {t('app.triggerAlert')}
-              </Button>
-
-              <Button size="sm" variant="outline" onClick={handleResetDemo}>
-                {t('app.resetDemo')}
-              </Button>
-
-              <Button size="sm" onClick={() => setHandoverOpen(true)}>
-                {t('app.handoverSummary')}
-              </Button>
-            </div>
+              </div>
+            )}
           </header>
 
-          {/* 新版 3 張核心 KPI 卡片（取代舊版固定上限進度卡） */}
+          {/* 頂部即時異常橫幅（雙模式皆顯示，#/board 看板藉此與圖表標記線監控異常） */}
+          <AlertBanner alerts={activeAlerts} />
+
+          {/* 新版 3 張核心 KPI 卡片 */}
           <KpiCards metrics={kpi} shiftKey={shift.shiftKey} />
 
-          {/* ECharts 6 分段生產軌跡圖（即時連動雙主題與語系） */}
+          {/* ECharts 6 分段生產軌跡圖 */}
           <Card>
             <CardHeader>
               <CardTitle>{t('chart.title')}</CardTitle>
@@ -339,9 +373,39 @@ export function App() {
           </Card>
         </div>
 
+        {/* 右下角問題回報 FAB（僅 #/operator 顯示，#/board 嚴格隱藏落實 Q11-A） */}
+        {!isBoard && (
+          <IssueReportFab
+            activeAlerts={activeAlerts}
+            outboxItems={outboxItems}
+            shiftKey={shift.shiftKey}
+            modelName={kpi.modelName}
+            actualCount={kpi.actual}
+            targetCount={kpi.targetNow}
+            onSubmitIssue={handleSubmitIssue}
+            onResolveAlert={handleResolveAlert}
+            onRetryFailed={() => void store.retryFailedOutbox()}
+          />
+        )}
+
+        {/* 左下角可收合 Simulator 控制列（DEV 或 ?sim=1 顯示，落實 Q5-A 與 D11） */}
+        {showSimulator && (
+          <SimulatorPanel
+            speed={clock.speed}
+            isOnline={isOnline}
+            outboxCount={outboxItems.length}
+            countdownSeconds={countdownSeconds}
+            onSetSpeed={(speed) => store.setSpeed(speed)}
+            onLoadDemo={handleLoadDemo}
+            onMidShiftSwitch={handleMidShiftSwitch}
+            onShiftCountdown={handleShiftCountdown}
+            onToggleNetwork={() => void handleToggleNetwork()}
+          />
+        )}
+
         {/* Dialog 1：班中換型二次確認（Q7-A） */}
         <Dialog
-          open={pendingModelId !== null}
+          open={!isBoard && pendingModelId !== null}
           onOpenChange={(open) => !open && setPendingModelId(null)}
         >
           <DialogContent>
@@ -358,13 +422,17 @@ export function App() {
               </DialogDescription>
             </DialogHeader>
             <DialogFooter className="gap-2 sm:gap-0">
-              <Button variant="outline" onClick={() => setPendingModelId(null)}>
+              <Button type="button" variant="outline" onClick={() => setPendingModelId(null)}>
                 {t('dialogs.cancel')}
               </Button>
-              <Button variant="secondary" onClick={() => confirmModelSwitch('CHANGEOVER')}>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => confirmModelSwitch('CHANGEOVER')}
+              >
                 {t('dialogs.enterChangeover')}
               </Button>
-              <Button onClick={() => confirmModelSwitch('IMMEDIATE')}>
+              <Button type="button" onClick={() => confirmModelSwitch('IMMEDIATE')}>
                 {t('dialogs.switchImmediate')}
               </Button>
             </DialogFooter>
@@ -372,7 +440,7 @@ export function App() {
         </Dialog>
 
         {/* Dialog 2：換班交接摘要（含各分段機型產出明細） */}
-        <Dialog open={handoverOpen} onOpenChange={setHandoverOpen}>
+        <Dialog open={summaryDialogOpen} onOpenChange={(open) => !open && handleCloseSummary()}>
           <DialogContent className="max-w-lg">
             <DialogHeader>
               <DialogTitle>
@@ -380,8 +448,8 @@ export function App() {
               </DialogTitle>
               <DialogDescription>
                 {t('dialogs.handoverDesc', {
-                  date: shift.businessDate,
-                  shiftKey: shift.shiftKey,
+                  date: previewSummary.businessDate,
+                  shiftKey: previewSummary.shiftKey,
                 })}
               </DialogDescription>
             </DialogHeader>
@@ -440,7 +508,9 @@ export function App() {
               </div>
             </div>
             <DialogFooter>
-              <Button onClick={() => setHandoverOpen(false)}>{t('dialogs.closeSummary')}</Button>
+              <Button type="button" onClick={handleCloseSummary}>
+                {t('dialogs.closeSummary')}
+              </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

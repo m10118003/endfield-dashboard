@@ -6,7 +6,7 @@
 
 export interface CryptoLike {
   randomUUID?: () => string
-  getRandomValues?: (array: Uint8Array) => Uint8Array
+  getRandomValues?: (array: Uint8Array<ArrayBuffer>) => Uint8Array<ArrayBuffer>
 }
 
 let fallbackSeq = 0
