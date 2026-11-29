@@ -1,0 +1,131 @@
+{
+  "app": {
+    "title": "IIoT 產線安燈看板",
+    "subtitle": "產線 {{lineId}} · 生產日 {{date}} · {{shift}}（{{start}}–{{end}}）· 模擬時間 {{simTime}}",
+    "online": "ONLINE",
+    "offline": "OFFLINE · 待送 {{count}} 筆",
+    "lagBadge": "掉拍警示 {{count}} 區間",
+    "modelSelectLabel": "切換生產機型與節拍",
+    "modelSelectPlaceholder": "選擇生產機型",
+    "completeChangeover": "完成換線開線",
+    "simulateOffline": "模擬斷線",
+    "restoreOnline": "恢復連線",
+    "triggerAlert": "觸發機台異常",
+    "resetDemo": "重載範例",
+    "handoverSummary": "交接摘要",
+    "themeDark": "戰情深色",
+    "themeDaylight": "高對比亮色",
+    "switchThemeAria": "切換顯示主題",
+    "switchLanguageAria": "切換顯示語言"
+  },
+  "shifts": {
+    "DAY": "早班",
+    "SWING": "中班",
+    "NIGHT": "晚班"
+  },
+  "status": {
+    "STANDBY": "待命中 STANDBY",
+    "RUNNING": "生產中 PRODUCTION",
+    "CHANGEOVER": "換線整備 CHANGEOVER",
+    "ALERT": "異常停線 ALERT",
+    "SHIFT_ENDED": "本班已結算"
+  },
+  "lamp": {
+    "emerald": "正常達標",
+    "amber": "落後 / 預警",
+    "rose": "異常停線"
+  },
+  "kpi": {
+    "actualTargetTitle": "截至目前累計（實際 / 軌跡目標）",
+    "actualTargetTooltip": "目標值由各生產區段依當下機型節拍分段累加，待命與換線整備期間不計增量。",
+    "actualTargetTooltipAria": "分段軌跡目標說明",
+    "unit": "件",
+    "varianceLabel": "即時差值（實際 − 目標）",
+    "shiftKeyLabel": "班別鍵值",
+    "modelTitle": "目前生產機型與區段節拍",
+    "standbyPlaceholder": "待命（尚未開班）",
+    "cycleLabel": "當前區段節拍",
+    "cycleValue": "{{seconds}}s/件 · {{perHour}} 件/h",
+    "changeoverCountLabel": "本班已換型次數",
+    "changeoverCountValue": "{{count}} 次",
+    "achievementTitle": "即時達成率與安燈燈號",
+    "downtimeLabel": "本班累計停機",
+    "activeAlertsLabel": "未解除異常",
+    "activeAlertsValue": "{{count}} 筆",
+    "stoppingAlertsSuffix": "（含停線 {{count}}）"
+  },
+  "chart": {
+    "title": "本班分段生產軌跡圖",
+    "description": "X 軸固定整班 8 小時（HH:mm）；虛線為分段斜率累計目標與班末預估，實線為截至目前之實際累計產量；自動標記換線整備、換型轉折、異常垂直線與掉拍區間。",
+    "yAxisName": "累計產量 (件)",
+    "targetSeries": "分段累計目標",
+    "projectionSeries": "班末目標預估",
+    "actualSeries": "實際累計產量",
+    "changeoverArea": "換線整備",
+    "lagAreaPrefix": "掉拍",
+    "nowMarker": "目前",
+    "modelStartPrefix": "開線",
+    "modelSwitchPrefix": "換型",
+    "unitSuffix": "件",
+    "cycleUnit": "s/件",
+    "perHourUnit": "件/h",
+    "projectionTag": "班末預估",
+    "tooltipTarget": "累計目標",
+    "tooltipActual": "累計實際",
+    "tooltipVariance": "即時差值",
+    "tooltipModel": "生產機型",
+    "tooltipCycle": "區段節拍",
+    "tooltipAlerts": "異常事件",
+    "segmentKinds": {
+      "STANDBY": "待命中",
+      "PRODUCTION": "生產中",
+      "CHANGEOVER": "換線整備"
+    }
+  },
+  "issues": {
+    "LINE_STOP": "緊急停線／產線停止",
+    "EQUIPMENT_FAULT": "機台／設備異常",
+    "MATERIAL_SHORTAGE": "缺料／供料異常",
+    "QUALITY_HOLD": "品質異常／抽檢不良",
+    "CHANGEOVER_TOOLING": "換線／治具校正超時",
+    "SAFETY_EHS": "工安／環境安全異常",
+    "severity": {
+      "CRITICAL": "嚴重",
+      "URGENT": "緊急",
+      "HIGH": "高",
+      "WARNING": "預警",
+      "INFO": "資訊"
+    },
+    "reportTitle": "回報產線異常",
+    "stopsLineLabel": "計入產線停線（ALERT）",
+    "notePlaceholder": "輸入站別或異常補充說明（選填）...",
+    "submitButton": "送出異常回報",
+    "resolveButton": "解除異常"
+  },
+  "dialogs": {
+    "modelSwitchTitle": "確認切換生產機型？",
+    "modelSwitchDesc": "目標機型：{{model}}（{{seconds}}s/件 · {{perHour}} 件/h）。系統將封存目前生產區段並從當下時間起套用新節拍，不回溯覆寫歷史區段。",
+    "cancel": "取消",
+    "enterChangeover": "進入換線整備",
+    "switchImmediate": "立即換型開線",
+    "handoverTitle": "換班交接摘要（{{current}} → {{next}}）",
+    "handoverDesc": "生產日 {{date}} · 班別鍵 {{shiftKey}} 分段結算預覽",
+    "handoverTotal": "累計實際 / 目標",
+    "handoverDowntime": "累計停機 / 換型",
+    "handoverSegments": "各區段生產明細",
+    "handoverZeroTarget": "目標 0 件",
+    "handoverNextShift": "下一班接續",
+    "closeSummary": "關閉摘要"
+  },
+  "toast": {
+    "enteredChangeover": "已進入換線整備，目標機型：{{model}}（{{seconds}}s/件）",
+    "switchedImmediate": "已立即換型：{{model}}（{{seconds}}s/件 · 歷史區段保留不回溯）",
+    "completedChangeover": "換線完成，正式開始生產 {{model}}",
+    "offlineEnabled": "已切換為離線模擬：安燈回報將暫存至離線佇列 (Offline Queue)",
+    "onlineRestoredFlushed": "網路已恢復連線：已自動重送 {{count}} 筆離線安燈事件（冪等去重完成）",
+    "onlineRestored": "網路已恢復連線",
+    "alertSubmittedOnline": "已送出機台異常安燈（線上即時同步並標記於軌跡圖）",
+    "alertQueuedOffline": "目前處於離線狀態：安燈事件已存入離線佇列並樂觀更新 UI",
+    "demoReset": "已重載早班 12:30 多機型真實軌跡範本"
+  }
+}

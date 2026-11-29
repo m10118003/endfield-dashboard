@@ -1,0 +1,131 @@
+{
+  "app": {
+    "title": "IIoT Andon Dashboard",
+    "subtitle": "Line {{lineId}} · Biz Date {{date}} · {{shift}} ({{start}}–{{end}}) · Sim {{simTime}}",
+    "online": "ONLINE",
+    "offline": "OFFLINE · {{count}} queued",
+    "lagBadge": "{{count}} Lag Interval(s)",
+    "modelSelectLabel": "Switch product model and cycle time",
+    "modelSelectPlaceholder": "Select model",
+    "completeChangeover": "Finish Changeover",
+    "simulateOffline": "Go Offline",
+    "restoreOnline": "Go Online",
+    "triggerAlert": "Test Alert",
+    "resetDemo": "Reset Demo",
+    "handoverSummary": "Handover",
+    "themeDark": "Dark",
+    "themeDaylight": "Daylight",
+    "switchThemeAria": "Switch display theme",
+    "switchLanguageAria": "Switch display language"
+  },
+  "shifts": {
+    "DAY": "Day Shift",
+    "SWING": "Swing Shift",
+    "NIGHT": "Night Shift"
+  },
+  "status": {
+    "STANDBY": "STANDBY",
+    "RUNNING": "PRODUCTION",
+    "CHANGEOVER": "CHANGEOVER",
+    "ALERT": "LINE STOP",
+    "SHIFT_ENDED": "SHIFT ENDED"
+  },
+  "lamp": {
+    "emerald": "On Target",
+    "amber": "Lag / Warning",
+    "rose": "Line Stopped"
+  },
+  "kpi": {
+    "actualTargetTitle": "Cumulative Output (Actual / Target)",
+    "actualTargetTooltip": "Target accumulates per production segment using each model's takt time. Standby and changeover periods add zero target.",
+    "actualTargetTooltipAria": "Segmented trajectory target info",
+    "unit": "pcs",
+    "varianceLabel": "Variance (Actual − Target)",
+    "shiftKeyLabel": "Shift Key",
+    "modelTitle": "Active Model & Segment Takt",
+    "standbyPlaceholder": "Standby (Line Idle)",
+    "cycleLabel": "Current Takt Time",
+    "cycleValue": "{{seconds}}s/pc · {{perHour}} pcs/h",
+    "changeoverCountLabel": "Shift Changeovers",
+    "changeoverCountValue": "{{count}}",
+    "achievementTitle": "Achievement & Andon Lamp",
+    "downtimeLabel": "Total Downtime",
+    "activeAlertsLabel": "Open Alerts",
+    "activeAlertsValue": "{{count}}",
+    "stoppingAlertsSuffix": " ({{count}} stopping)"
+  },
+  "chart": {
+    "title": "Segmented Production Trajectory",
+    "description": "Full 8-hour shift X-axis (HH:mm). Dashed line shows segmented cumulative target & end-of-shift projection; solid line tracks actual output with changeover, alert, and lag markers.",
+    "yAxisName": "Cumulative (pcs)",
+    "targetSeries": "Target Trajectory",
+    "projectionSeries": "Shift Projection",
+    "actualSeries": "Actual Output",
+    "changeoverArea": "Changeover",
+    "lagAreaPrefix": "Lag",
+    "nowMarker": "Now",
+    "modelStartPrefix": "Start",
+    "modelSwitchPrefix": "Switch",
+    "unitSuffix": "pcs",
+    "cycleUnit": "s/pc",
+    "perHourUnit": "pcs/h",
+    "projectionTag": "Projected",
+    "tooltipTarget": "Target",
+    "tooltipActual": "Actual",
+    "tooltipVariance": "Variance",
+    "tooltipModel": "Model",
+    "tooltipCycle": "Takt",
+    "tooltipAlerts": "Alerts",
+    "segmentKinds": {
+      "STANDBY": "Standby",
+      "PRODUCTION": "Production",
+      "CHANGEOVER": "Changeover"
+    }
+  },
+  "issues": {
+    "LINE_STOP": "Emergency Line Stop",
+    "EQUIPMENT_FAULT": "Equipment Breakdown",
+    "MATERIAL_SHORTAGE": "Material Shortage",
+    "QUALITY_HOLD": "Quality Defect / Hold",
+    "CHANGEOVER_TOOLING": "Changeover / Tooling Issue",
+    "SAFETY_EHS": "Safety / EHS Hazard",
+    "severity": {
+      "CRITICAL": "CRITICAL",
+      "URGENT": "URGENT",
+      "HIGH": "HIGH",
+      "WARNING": "WARNING",
+      "INFO": "INFO"
+    },
+    "reportTitle": "Report Line Issue",
+    "stopsLineLabel": "Count as line stop (ALERT)",
+    "notePlaceholder": "Station or issue details (optional)...",
+    "submitButton": "Submit Issue",
+    "resolveButton": "Resolve"
+  },
+  "dialogs": {
+    "modelSwitchTitle": "Confirm Model Changeover?",
+    "modelSwitchDesc": "Target model: {{model}} ({{seconds}}s/pc · {{perHour}} pcs/h). The current segment will be sealed at the current timestamp without retroactively altering history.",
+    "cancel": "Cancel",
+    "enterChangeover": "Start Changeover",
+    "switchImmediate": "Switch Immediately",
+    "handoverTitle": "Shift Handover ({{current}} → {{next}})",
+    "handoverDesc": "Business Date {{date}} · Shift {{shiftKey}} segmented summary preview",
+    "handoverTotal": "Actual / Target",
+    "handoverDowntime": "Downtime / Switches",
+    "handoverSegments": "Segment Breakdown",
+    "handoverZeroTarget": "Target 0 pcs",
+    "handoverNextShift": "Next Shift",
+    "closeSummary": "Close"
+  },
+  "toast": {
+    "enteredChangeover": "Entered changeover for {{model}} ({{seconds}}s/pc)",
+    "switchedImmediate": "Switched immediately to {{model}} ({{seconds}}s/pc · history preserved)",
+    "completedChangeover": "Changeover complete — now producing {{model}}",
+    "offlineEnabled": "Offline simulation enabled: alerts will be stored in Offline Queue",
+    "onlineRestoredFlushed": "Back online: flushed {{count}} queued alert(s) with idempotency",
+    "onlineRestored": "Network connection restored",
+    "alertSubmittedOnline": "Equipment alert submitted (synced & marked on trajectory)",
+    "alertQueuedOffline": "Currently offline: alert queued locally with optimistic UI update",
+    "demoReset": "Reloaded Day Shift 12:30 multi-model trajectory demo"
+  }
+}
