@@ -18,7 +18,7 @@
 - **未準時開班（`STANDBY`）與換線整備（`CHANGEOVER`）**：目標線呈水平段（增量為 `0`），不誤判掉拍。
 - **班中換型不回溯歷史**：封存當前區段 `endTime = simNow`，後續以新機型節拍（`5s / 10s / 15s / 30s / 60s`）計算斜率。
 - **非預期異常（`ALERT`）目標線照常爬升**：如實放大掉拍落差，符合工廠 OEE 精神。
-- **ECharts 6 軌跡視覺化**：固定整班 8 小時 `time` X 軸（確保不同節拍斜率與不均勻換型時間點幾何準確），同步繪製分段目標虛線、班末淡色預估虛線、實際累計實線、換線 `markArea`、換型／異常垂直 `markLine` 與掉拍警示區間。
+- **ECharts 6 軌跡視覺化**：固定整班 8 小時 `time` X 軸（確保不同節拍斜率與不均勻換型時間點幾何準確），同步繪製分段目標虛線、班末淡色預估虛線、實際累計實線、換線 `markArea`、換型／異常垂直 `markLine` 與掉拍警示區間；採全面水平閱讀標記（`rotate: 0`）、密集換型 Greedy Anti-Overlap 防碰撞、換線整備圖例色塊與 `< 30m` 文字去重，並搭配底部橫向「本班事件軸」Chip 列與分鐘級 Tooltip。
 
 ### 2. 時間戳驅動防漂移與跨日三班制狀態機
 - **抗背景節流漂移（`src/domain/simClock.ts`）**：所有目標與實際產出由時間戳推導，計時器僅觸發 1Hz 重繪；`1x / 10x / 30x / 60x` 採錨點重算不跳時，分頁休眠回來透過 `visibilitychange` 立即執行 `catchUp()`。
@@ -30,9 +30,10 @@
 - **離線容錯佇列（`src/services/offline/`）**：`safeStorage` 具備 JSON 損毀隔離（`*.corrupt`）與 Quota 防護；`OfflineQueue` 實作 FIFO 保序、同 `idempotencyKey` 去重、指數退避 + ±20% jitter、Web Locks 互斥 flush（非 Secure Context 自動退化）、`online`/`visibilitychange` 自動補傳，超過 8 次失敗轉 `failed` 並支援手動重送。
 - **Adapter 介面分層（`src/services/productionAdapter.ts`）**：UI 與 `AndonStore` 只依賴抽象介面，完整隔離 `MockProductionAdapter` 與未來擴充的 `WebSocketProductionAdapter` / `RestProductionAdapter` Stub。
 
-### 4. 雙主題視覺系統與中英文即時切換
+### 4. 雙主題視覺系統、中英文切換與大螢幕單屏自適應
 - **雙主題（`src/theme/ThemeProvider.tsx`）**：支援 **Industrial Dark（戰情深色）** 與 **Daylight High-Contrast（高對比亮色）**，透過 Tailwind CSS v4 OKLCH 語意色票與安燈狀態變數，三方同步 `<html>`、ECharts Canvas 主題與 Sonner 通知。
 - **中英文 i18n（`src/i18n/`）**：基於 `i18next` + `react-i18next` 嚴格型別定義，支援 `zh-TW` / `en` 一鍵切換，涵蓋全站 UI、6 大工廠異常、換班交接摘要、Toast 與 ECharts Canvas 內部文案即時重繪。各分頁主題與語系獨立持久化於 `localStorage`。
+- **2K / 1080p 單屏零捲軸與 TV 倍率（`src/theme/DisplayScaleProvider.tsx`）**：支援 Top Bar 一鍵切換 `100% / 125% / 150% TV` 顯示倍率與 `ResizeObserver` 圖表等比縮放；桌機版採 `h-dvh` 單屏自適應 Flex 佈局搭配常駐固定高度 `AlertBanner` 與 `scrollbar-gutter: stable`，確保 1080p / 2K 零垂直捲軸且解除異常／開關右側面板零版面跳動（Zero Layout Shift）。
 
 ---
 
@@ -55,10 +56,10 @@
 src/
 ├─ app/           # 自製 Hash Router（#/operator, #/board）與 ?sim=1 解析
 ├─ charts/        # ECharts 6 按需註冊（ComposeOption）與雙主題色票 Token
-├─ components/    # Shadcn UI 基礎元件與 TopBarControls（主題／語系切換）
+├─ components/    # Shadcn UI 基礎元件與 TopBarControls（倍率／語系／主題切換）
 ├─ domain/        # 純函式核心：shiftCalendar、simClock、trajectory、lineStateMachine
 ├─ features/
-│  ├─ board/      # ECharts 分段軌跡圖（buildTrajectoryOption）、KPI 卡片、AlertBanner
+│  ├─ board/      # ECharts 分段軌跡圖（buildTrajectoryOption）、ShiftEventTimeline、KPI 卡片、常駐 AlertBanner
 │  ├─ operator/   # 右下角 6 大異常問題回報 FAB 與 Sheet
 │  └─ simulator/  # 左下角可收合 Simulator 模擬控制台
 ├─ i18n/          # i18next 設定、TypeScript 型別宣告與 zh-TW / en 語系檔
@@ -68,7 +69,7 @@ src/
 │  ├─ simulator/  # MockServer（localStorage 持久化與 24h 冪等去重）
 │  └─ sync/       # Envelope v1、FakeBroadcastChannel、雙頻道 BroadcastChannelTransport
 ├─ store/         # AndonStore（useSyncExternalStore + StrictMode 安全重連）
-└─ theme/         # ThemeProvider（Industrial Dark / Daylight High-Contrast）
+└─ theme/         # ThemeProvider（Dark / Daylight）與 DisplayScaleProvider（100% / 125% / 150% TV）
 ```
 
 ---
