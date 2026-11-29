@@ -134,4 +134,17 @@ describe('AndonStore — useSyncExternalStore、跨分頁同步、離線佇列�
     expect(snap.clock.speed).toBe(30)
     cleanup()
   })
+
+  it('React 19 StrictMode 雙重 effect（disconnect → connect）後跨分頁同步仍維持暢通', async () => {
+    const { operator, board, cleanup } = createPair()
+    // 模擬 StrictMode cleanup 後立即 remount
+    operator.disconnect()
+    operator.connect(false)
+    board.disconnect()
+    board.connect(false)
+
+    await operator.raiseAlert({ code: 'LINE_STOP', stationId: 'ST-01' })
+    expect(board.getSnapshot().lineState.status).toBe('ALERT')
+    cleanup()
+  })
 })

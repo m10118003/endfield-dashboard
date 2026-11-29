@@ -24,17 +24,17 @@ const LAMP_STYLES: Readonly<
   Record<AndonLampColor, { dotClass: string; textClass: string; ringClass: string }>
 > = {
   emerald: {
-    dotClass: 'bg-andon-ok shadow-[0_0_10px_var(--andon-ok)]',
+    dotClass: 'bg-andon-ok ring-2 ring-andon-ok-border',
     textClass: 'text-andon-ok',
     ringClass: 'border-andon-ok-border',
   },
   amber: {
-    dotClass: 'bg-andon-warn shadow-[0_0_10px_var(--andon-warn)]',
+    dotClass: 'bg-andon-warn ring-2 ring-andon-warn-border',
     textClass: 'text-andon-warn',
     ringClass: 'border-andon-warn-border',
   },
   rose: {
-    dotClass: 'bg-andon-alert animate-pulse shadow-[0_0_12px_var(--andon-alert)]',
+    dotClass: 'bg-andon-alert animate-pulse ring-2 ring-andon-alert-border',
     textClass: 'text-andon-alert',
     ringClass: 'border-andon-alert-border',
   },

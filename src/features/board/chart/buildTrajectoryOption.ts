@@ -332,17 +332,24 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
         formatter: '{b}',
         position: 'insideEndTop',
         color: tokens.modelSwitchLabel,
-        fontSize: 11,
-        distance: 4,
+        backgroundColor: tokens.tooltipBg,
+        borderColor: tokens.modelSwitchLine,
+        borderWidth: 0.75,
+        borderRadius: 4,
+        padding: [2, 6],
+        fontSize: 10.5,
+        distance: [6, 12],
       },
     })
     prodIndex += 1
   }
 
+  let alertIndex = 0
   for (const alert of alerts) {
     if (alert.raisedAt < shift.shiftStartTime || alert.raisedAt > shift.shiftEndTime) continue
     const color = tokens.severityColors[alert.severity]
     const title = alert.label ?? labels.issueLabels[alert.code]
+    const staggerY = 8 + (alertIndex % 2) * 26
     markLineData.push({
       name: `${formatLocalTime(alert.raisedAt)} ${title}`,
       xAxis: alert.raisedAt,
@@ -350,13 +357,19 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
       label: {
         show: true,
         formatter: '{b}',
-        position: 'insideStartTop',
+        position: 'insideStartBottom',
         color,
-        fontSize: 11,
+        backgroundColor: tokens.tooltipBg,
+        borderColor: color,
+        borderWidth: 0.75,
+        borderRadius: 4,
+        padding: [2, 6],
+        fontSize: 10.5,
         fontWeight: 'bold',
-        distance: 6,
+        distance: [4, staggerY],
       },
     })
+    alertIndex += 1
   }
 
   if (simNow > shift.shiftStartTime && simNow < shift.shiftEndTime) {
@@ -370,6 +383,7 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
         position: 'end',
         color: tokens.nowLabel,
         fontSize: 11,
+        distance: 6,
       },
     })
   }
@@ -426,10 +440,10 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
       itemHeight: 8,
     },
     grid: {
-      top: 48,
+      top: 56,
       left: 60,
       right: 24,
-      bottom: 36,
+      bottom: 32,
     },
     xAxis: {
       type: 'time',
@@ -467,7 +481,13 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
         markArea: {
           silent: true,
           itemStyle: { color: tokens.changeoverArea },
-          label: { color: tokens.changeoverLabel, fontSize: 11, position: 'insideTop' },
+          label: {
+            color: tokens.changeoverLabel,
+            fontSize: 10.5,
+            fontWeight: 600,
+            position: 'top',
+            distance: 6,
+          },
           data: changeoverMarkAreas as NonNullable<LineSeriesOption['markArea']>['data'],
         },
         markLine: {
@@ -512,7 +532,13 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
         markArea: {
           silent: true,
           itemStyle: { color: tokens.lagArea },
-          label: { color: tokens.lagLabel, fontSize: 11, position: 'insideBottom' },
+          label: {
+            color: tokens.lagLabel,
+            fontSize: 10.5,
+            fontWeight: 600,
+            position: 'insideTop',
+            distance: 6,
+          },
           data: lagMarkAreas as NonNullable<LineSeriesOption['markArea']>['data'],
         },
         markPoint: {
@@ -525,8 +551,12 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
           },
           label: {
             show: true,
-            position: 'top',
+            position: 'right',
+            distance: 8,
             color: tokens.lagLabel,
+            backgroundColor: tokens.tooltipBg,
+            borderRadius: 4,
+            padding: [2, 5],
             fontSize: 11,
             fontWeight: 'bold',
             formatter: '{c}',

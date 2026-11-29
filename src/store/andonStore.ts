@@ -63,9 +63,12 @@ export class AndonStore {
   readonly role: AppRole
 
   private readonly realNow: () => number
+  private readonly channelFactory?: ChannelFactory
+  private readonly tickIntervalMs: number
+  private readonly autoStart: boolean
   private readonly adapter: MockProductionAdapter
   private readonly queue: OfflineQueue
-  private readonly transport: SyncTransport
+  private transport: SyncTransport | null = null
   private readonly listeners = new Set<() => void>()
 
   private clock: ClockState
@@ -85,12 +88,15 @@ export class AndonStore {
   private detachTransport: (() => void) | null = null
   private detachQueue: (() => void) | null = null
   private detachVisibility: (() => void) | null = null
-  private disposed = false
+  private connected = false
 
   constructor(options: AndonStoreOptions) {
     this.role = options.role
     this.lineId = options.lineId ?? 'LINE-A1'
     this.realNow = options.realNow ?? (() => Date.now())
+    this.channelFactory = options.channelFactory
+    this.tickIntervalMs = options.tickIntervalMs ?? 1000
+    this.autoStart = options.autoStart ?? true
 
     const storage = options.storage ?? getBrowserStorage()
     const demo = createDemoScenario()
@@ -108,13 +114,7 @@ export class AndonStore {
       online: true,
     })
 
-    this.transport = new BroadcastChannelTransport({
-      readOnly: this.role === 'board',
-      ...(options.channelFactory ? { channelFactory: options.channelFactory } : {}),
-      now: this.realNow,
-    })
-
-    this.lww = { sentAt: 0, senderId: this.transport.senderId }
+    this.lww = { sentAt: 0, senderId: createIdempotencyKey('tab') }
 
     this.queue = new OfflineQueue({
       adapter: this.adapter,
@@ -122,27 +122,14 @@ export class AndonStore {
       now: this.realNow,
       onSynced: (item) => {
         // 伺服端接受並去重後，透過 andon:data 推播 SERVER_EVENT 給其他分頁
-        this.transport.sendData('SERVER_EVENT', { report: item.payload })
+        this.transport?.sendData('SERVER_EVENT', { report: item.payload })
       },
     })
     this.outboxItems = this.queue.getItems()
-
     this.snapshot = this.buildSnapshot()
 
-    this.detachQueue = this.queue.subscribe((items) => {
-      this.outboxItems = items
-      this.emit()
-    })
-
-    this.detachTransport = this.transport.subscribe((env) => this.handleEnvelope(env))
-    this.detachAutoFlush = this.queue.attachAutoFlush()
-
-    // 新分頁開啟時主動向既有分頁發送 HELLO 請求最新狀態快照
-    this.transport.sendControl('HELLO', { role: this.role })
-
-    if (options.autoStart ?? true) {
-      this.start(options.tickIntervalMs ?? 1000)
-    }
+    // 預設立即連線（單元測試與非 effect 場景）；React StrictMode 可透過 connect()/disconnect() 安全重連
+    this.connect(this.autoStart)
   }
 
   private buildSnapshot(): AndonStoreSnapshot {
@@ -168,7 +155,7 @@ export class AndonStore {
   private nextLww(): LwwStamp {
     const stamp: LwwStamp = {
       sentAt: Math.max(this.realNow(), this.lww.sentAt + 1),
-      senderId: this.transport.senderId,
+      senderId: this.transport?.senderId ?? this.lww.senderId,
     }
     this.lww = stamp
     return stamp
@@ -185,8 +172,38 @@ export class AndonStore {
     return this.snapshot
   }
 
+  /** 建立傳輸通道、佇列監聽與計時器（可重複呼叫以相容 React 19 StrictMode 雙重 effect） */
+  connect(startTimer = true): void {
+    if (this.connected) {
+      if (startTimer) this.start(this.tickIntervalMs)
+      return
+    }
+    this.connected = true
+
+    this.transport = new BroadcastChannelTransport({
+      readOnly: this.role === 'board',
+      ...(this.channelFactory ? { channelFactory: this.channelFactory } : {}),
+      now: this.realNow,
+    })
+    this.transport.setDataOnline(this.isOnline)
+
+    this.detachQueue = this.queue.subscribe((items) => {
+      this.outboxItems = items
+      this.emit()
+    })
+    this.detachTransport = this.transport.subscribe((env) => this.handleEnvelope(env))
+    this.detachAutoFlush = this.queue.attachAutoFlush()
+
+    // 新分頁開啟或重連時主動發送 HELLO 請求最新狀態快照
+    this.transport.sendControl('HELLO', { role: this.role })
+
+    if (startTimer) {
+      this.start(this.tickIntervalMs)
+    }
+  }
+
   start(intervalMs = 1000): void {
-    if (this.disposed || this.tickTimer !== null) return
+    if (!this.connected || this.tickTimer !== null) return
     this.tickTimer = setInterval(() => this.tick(), intervalMs)
 
     if (typeof document !== 'undefined' && !this.detachVisibility) {
@@ -208,9 +225,10 @@ export class AndonStore {
     }
   }
 
-  dispose(): void {
-    if (this.disposed) return
-    this.disposed = true
+  /** 斷開通道與計時器（保留 React useSyncExternalStore 訂閱，支援 StrictMode 重新 connect） */
+  disconnect(): void {
+    if (!this.connected) return
+    this.connected = false
     this.stop()
     this.detachVisibility?.()
     this.detachVisibility = null
@@ -220,13 +238,18 @@ export class AndonStore {
     this.detachTransport = null
     this.detachQueue?.()
     this.detachQueue = null
-    this.transport.close()
+    this.transport?.close()
+    this.transport = null
+  }
+
+  dispose(): void {
+    this.disconnect()
     this.listeners.clear()
   }
 
   /** 時間戳驅動 tick：只計算新 simNow、補計量與 catchUp，抗背景節流漂移 */
   tick(nowReal: number = this.realNow()): void {
-    if (this.disposed) return
+    if (!this.connected) return
     const nextSimNow = getSimNow(this.clock, nowReal)
     this.simNow = nextSimNow
     this.adapter.setSimNow(nextSimNow)
@@ -384,7 +407,7 @@ export class AndonStore {
     this.lineState = next
     this.lastProduceAt = at
     const lww = this.nextLww()
-    this.transport.sendControl('LINE_STATE_UPDATED', {
+    this.transport?.sendControl('LINE_STATE_UPDATED', {
       lineState: this.lineState,
       clock: this.clock,
       lww,
@@ -404,7 +427,7 @@ export class AndonStore {
     this.lineState = next
     this.lastProduceAt = at
     const lww = this.nextLww()
-    this.transport.sendControl('LINE_STATE_UPDATED', {
+    this.transport?.sendControl('LINE_STATE_UPDATED', {
       lineState: this.lineState,
       clock: this.clock,
       lww,
@@ -430,7 +453,7 @@ export class AndonStore {
     this.clock = setSpeed(this.clock, speed, nowReal)
     this.simNow = getSimNow(this.clock, nowReal)
     const lww = this.nextLww()
-    this.transport.sendControl('CLOCK_UPDATED', { clock: this.clock, lww })
+    this.transport?.sendControl('CLOCK_UPDATED', { clock: this.clock, lww })
     this.emit()
   }
 
@@ -445,7 +468,7 @@ export class AndonStore {
     this.countdownSeconds = null
     this.preCountdownSpeed = null
     const lww = this.nextLww()
-    this.transport.sendControl('LINE_STATE_UPDATED', {
+    this.transport?.sendControl('LINE_STATE_UPDATED', {
       lineState: this.lineState,
       clock: this.clock,
       lww,
@@ -501,7 +524,7 @@ export class AndonStore {
 
     this.lineState = next
     const lww = this.nextLww()
-    this.transport.sendControl('LINE_STATE_UPDATED', {
+    this.transport?.sendControl('LINE_STATE_UPDATED', {
       lineState: this.lineState,
       clock: this.clock,
       lww,
@@ -523,7 +546,7 @@ export class AndonStore {
     this.countdownSeconds = 5
     this.lastProduceAt = targetSim
     const lww = this.nextLww()
-    this.transport.sendControl('LINE_STATE_UPDATED', {
+    this.transport?.sendControl('LINE_STATE_UPDATED', {
       lineState: this.lineState,
       clock: this.clock,
       lww,
@@ -534,9 +557,9 @@ export class AndonStore {
   async setOnline(online: boolean): Promise<void> {
     this.isOnline = online
     this.adapter.setOnline(online)
-    this.transport.setDataOnline(online)
+    this.transport?.setDataOnline(online)
     const lww = this.nextLww()
-    this.transport.sendControl('NETWORK_TOGGLED', { isOnline: online, lww })
+    this.transport?.sendControl('NETWORK_TOGGLED', { isOnline: online, lww })
     this.emit()
 
     if (online) {
@@ -551,7 +574,7 @@ export class AndonStore {
       case 'HELLO': {
         // 操作端或已就緒分頁回覆目前最新狀態快照
         if (this.role === 'operator') {
-          this.transport.sendControl('STATE_SNAPSHOT', {
+          this.transport?.sendControl('STATE_SNAPSHOT', {
             clock: this.clock,
             lineState: this.lineState,
             isOnline: this.isOnline,
@@ -569,7 +592,7 @@ export class AndonStore {
           this.lineState = env.payload.lineState
           this.isOnline = env.payload.isOnline
           this.adapter.setOnline(this.isOnline)
-          this.transport.setDataOnline(this.isOnline)
+          this.transport?.setDataOnline(this.isOnline)
           this.lastProduceAt = this.simNow
           this.emit()
         }
@@ -591,7 +614,7 @@ export class AndonStore {
           this.lww = env.payload.lww
           this.isOnline = env.payload.isOnline
           this.adapter.setOnline(this.isOnline)
-          this.transport.setDataOnline(this.isOnline)
+          this.transport?.setDataOnline(this.isOnline)
           this.emit()
         }
         break

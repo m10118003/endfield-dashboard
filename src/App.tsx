@@ -37,7 +37,7 @@ import { Separator } from '@/components/ui/separator'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ANDON_ISSUES, buildShiftSummary } from '@/domain/lineStateMachine'
-import { formatLocalTime, getNextShift } from '@/domain/shiftCalendar'
+import { formatLocalTime, getNextShift, resolveShift } from '@/domain/shiftCalendar'
 import {
   PRODUCT_MODELS,
   buildTrajectoryPoints,
@@ -64,9 +64,12 @@ export function App() {
   const { theme } = useTheme()
   const { t, i18n } = useTranslation()
 
-  // 依目前路由角色建立專屬 Store（board 模式啟用 BroadcastChannel readOnly 嚴格唯讀）
-  const store = useMemo(() => new AndonStore({ role }), [role])
-  useEffect(() => () => store.dispose(), [store])
+  // 依目前路由角色建立專屬 Store（board 模式啟用 BroadcastChannel readOnly 嚴格唯讀；StrictMode 安全重連）
+  const store = useMemo(() => new AndonStore({ role, autoStart: false }), [role])
+  useEffect(() => {
+    store.connect(true)
+    return () => store.disconnect()
+  }, [store])
 
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const { lineState, simNow, isOnline, outboxItems, clock, lastSummary, countdownSeconds } = snapshot
@@ -83,7 +86,6 @@ export function App() {
   )
 
   const { shift, segments, actualSeries, alertLog, activeAlerts } = lineState.ctx
-  const nextShift = useMemo(() => getNextShift(shift), [shift])
 
   const chartAlerts: ChartAlertMarker[] = useMemo(
     () =>
@@ -119,6 +121,14 @@ export function App() {
     [lastSummary, lineState.ctx, simNow],
   )
 
+  const summaryShift = useMemo(
+    () => (lastSummary ? resolveShift(lastSummary.startedAt) : shift),
+    [lastSummary, shift],
+  )
+  const summaryNextShift = useMemo(() => getNextShift(summaryShift), [summaryShift])
+  const summaryShiftLabel = t(`shifts.${summaryShift.shiftId}`)
+  const summaryNextShiftLabel = t(`shifts.${summaryNextShift.shiftId}`)
+
   const currentModelId =
     lineState.status === 'RUNNING'
       ? lineState.current.modelId
@@ -128,7 +138,6 @@ export function App() {
 
   const pendingModel = pendingModelId ? findProductModel(pendingModelId) : undefined
   const shiftLabel = t(`shifts.${shift.shiftId}`)
-  const nextShiftLabel = t(`shifts.${nextShift.shiftId}`)
 
   const summaryDialogOpen = handoverOpen || lastSummary !== null
 
@@ -217,12 +226,12 @@ export function App() {
 
   return (
     <TooltipProvider>
-      <div className="min-h-screen bg-background text-foreground px-4 pt-4 pb-24 sm:px-6 sm:pt-6">
+      <div className="min-h-screen bg-background text-foreground px-4 pt-4 pb-28 sm:px-6 sm:pt-5">
         <Toaster position="top-right" richColors />
 
-        <div className="mx-auto max-w-6xl space-y-5">
+        <div className="mx-auto max-w-6xl space-y-4">
           {/* 頂部標題與跨模式控制列 */}
-          <header className="space-y-3 border-b border-border pb-4">
+          <header className="space-y-2.5 border-b border-border pb-3.5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -308,7 +317,7 @@ export function App() {
                   disabled={!isOnline}
                 >
                   <SelectTrigger
-                    className="w-[240px]"
+                    className="w-72 sm:w-80"
                     aria-label={t('app.modelSelectLabel')}
                     title={!isOnline ? t('app.offlineDisabledHint') : undefined}
                   >
@@ -444,7 +453,10 @@ export function App() {
           <DialogContent className="max-w-lg">
             <DialogHeader>
               <DialogTitle>
-                {t('dialogs.handoverTitle', { current: shiftLabel, next: nextShiftLabel })}
+                {t('dialogs.handoverTitle', {
+                  current: summaryShiftLabel,
+                  next: summaryNextShiftLabel,
+                })}
               </DialogTitle>
               <DialogDescription>
                 {t('dialogs.handoverDesc', {
@@ -502,8 +514,9 @@ export function App() {
               <div className="flex justify-between gap-2 text-xs">
                 <span className="text-muted-foreground">{t('dialogs.handoverNextShift')}</span>
                 <span className="font-medium tabular-nums">
-                  {nextShift.businessDate} {nextShiftLabel}（
-                  {formatLocalTime(nextShift.shiftStartTime)}–{formatLocalTime(nextShift.shiftEndTime)}）
+                  {summaryNextShift.businessDate} {summaryNextShiftLabel}（
+                  {formatLocalTime(summaryNextShift.shiftStartTime)}–
+                  {formatLocalTime(summaryNextShift.shiftEndTime)}）
                 </span>
               </div>
             </div>

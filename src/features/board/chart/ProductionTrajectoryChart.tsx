@@ -55,7 +55,7 @@ export function ProductionTrajectoryChart({
       notMerge={true}
       lazyUpdate={true}
       className={className}
-      style={{ height: '380px', width: '100%' }}
+      style={{ height: '320px', width: '100%' }}
     />
   )
 }

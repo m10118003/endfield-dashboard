@@ -179,8 +179,23 @@
   }
   body {
     @apply bg-background text-foreground antialiased transition-colors duration-200;
+    caret-color: var(--ring);
   }
   html {
     @apply font-sans;
+    scrollbar-color: var(--border) transparent;
+    scrollbar-width: thin;
+  }
+  ::selection {
+    background-color: var(--andon-info-surface);
+    color: var(--foreground);
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
   }
 }

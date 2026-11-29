@@ -161,7 +161,7 @@ export function IssueReportFab({
                       type="button"
                       aria-pressed={active}
                       onClick={() => handleSelectCode(code)}
-                      className={`flex min-h-14 w-full items-start gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+                      className={`flex min-h-16 w-full items-start gap-3 rounded-lg border p-3.5 text-left transition-all active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
                         active
                           ? 'border-primary bg-accent ring-1 ring-primary'
                           : 'border-border bg-card hover:bg-accent/60'
