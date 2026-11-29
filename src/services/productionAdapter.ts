@@ -4,10 +4,10 @@
  * UI 與 store 只能依賴本檔的介面與 DTO；Mock 模擬器、未來的 WebSocket / REST 實作
  * 都放在 services/adapters/ 之下，彼此可替換。
  */
+import { ANDON_ISSUES, type AndonIssueCode } from '@/domain/lineStateMachine'
 import type { ShiftInfo } from '@/domain/shiftCalendar'
 import type { CycleSeconds } from '@/domain/trajectory'
 
-export type AndonType = 'QUALITY' | 'EQUIPMENT' | 'MATERIAL' | 'SAFETY'
 export type AndonAction = 'RAISE' | 'RESOLVE'
 
 export interface AndonReport {
@@ -16,11 +16,19 @@ export interface AndonReport {
   /** 同一筆安燈的 RAISE / RESOLVE 共用 alertId */
   alertId: string
   action: AndonAction
-  type: AndonType
+  /** v2 6 大工廠合理異常代碼 */
+  code: AndonIssueCode
+  /** 是否計入產線停線（ALERT）；缺省時依 ANDON_ISSUES[code].defaultStopsLine */
+  stopsLine?: boolean
   lineId: string
   stationId: string
   /** 模擬時間戳（epoch ms） */
   occurredAt: number
+  /** 自動帶入的現場快照欄位（v2 FAB 規格） */
+  shiftKey?: string
+  modelName?: string | null
+  actualCount?: number
+  targetCount?: number
   note?: string
 }
 
@@ -39,7 +47,7 @@ export interface LineSnapshot {
   cycleSeconds: CycleSeconds
   /** 感測器原始計數（可能因彈跳而超量，保留供稽核） */
   rawCount: number
-  /** 經 clampCount(rawCount, maxCap) 後的顯示值 */
+  /** 經防呆收斂後的顯示值 */
   count: number
   maxCap: number
   theoretical: number
@@ -71,22 +79,31 @@ export interface ProductionAdapter {
 /** 可重試的網路錯誤 — 離線佇列只對此類錯誤重送 */
 export class AdapterNetworkError extends Error {
   override readonly name = 'AdapterNetworkError'
+  constructor(message?: string, options?: ErrorOptions) {
+    super(message, options)
+  }
 }
 
 /** 不可重試的請求錯誤（驗證失敗、4xx 類） */
 export class AdapterRequestError extends Error {
   override readonly name = 'AdapterRequestError'
+  constructor(message?: string, options?: ErrorOptions) {
+    super(message, options)
+  }
 }
 
 export class AdapterNotImplementedError extends Error {
   override readonly name = 'AdapterNotImplementedError'
+  constructor(message?: string, options?: ErrorOptions) {
+    super(message, options)
+  }
 }
 
 export function isRetryableAdapterError(error: unknown): error is AdapterNetworkError {
   return error instanceof AdapterNetworkError
 }
 
-const ANDON_TYPES: readonly AndonType[] = ['QUALITY', 'EQUIPMENT', 'MATERIAL', 'SAFETY']
+const ANDON_CODES = Object.keys(ANDON_ISSUES) as AndonIssueCode[]
 const ANDON_ACTIONS: readonly AndonAction[] = ['RAISE', 'RESOLVE']
 
 const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0
@@ -101,9 +118,10 @@ export function isAndonReport(value: unknown): value is AndonReport {
     nonEmpty(r.lineId) &&
     nonEmpty(r.stationId) &&
     ANDON_ACTIONS.includes(r.action as AndonAction) &&
-    ANDON_TYPES.includes(r.type as AndonType) &&
+    ANDON_CODES.includes(r.code as AndonIssueCode) &&
     typeof r.occurredAt === 'number' &&
     Number.isFinite(r.occurredAt) &&
+    (r.stopsLine === undefined || typeof r.stopsLine === 'boolean') &&
     (r.note === undefined || typeof r.note === 'string')
   )
 }

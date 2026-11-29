@@ -1,7 +1,5 @@
 import {
   AdapterNetworkError,
-  AdapterRequestError,
-  isAndonReport,
   type AndonAck,
   type AndonReport,
   type ConnectionStatus,
@@ -10,11 +8,13 @@ import {
   type ProductionEvent,
   type Unsubscribe,
 } from '@/services/productionAdapter'
+import { MockServer } from '@/services/simulator/mockServer'
 import { calcMaxCap, calcTheoreticalOutput } from '@/domain/legacyCapacity'
 import { resolveShift } from '@/domain/shiftCalendar'
 import { clampCount, type CycleSeconds } from '@/domain/trajectory'
 
 export interface MockProductionAdapterOptions {
+  server?: MockServer
   cycleSeconds?: CycleSeconds
   simNow?: number
   online?: boolean
@@ -23,23 +23,23 @@ export interface MockProductionAdapterOptions {
 
 /**
  * MockProductionAdapter — 單機模擬與單元測試用的 ProductionAdapter 實作。
- * 內建冪等鍵去重（processedAcks）與網路斷線模擬。
+ * 透過 MockServer 持久化安燈與冪等鍵去重，並支援模擬網路斷線（AdapterNetworkError）。
  */
 export class MockProductionAdapter implements ProductionAdapter {
   readonly kind = 'mock' as const
 
+  readonly server: MockServer
   private cycleSeconds: CycleSeconds
   private simNow: number
   private online: boolean
   private connected = true
   private rawCountOverride: number | null
-  private readonly processedAcks = new Map<string, AndonAck>()
-  private readonly activeAlerts = new Map<string, AndonReport>()
   private readonly eventListeners = new Set<(event: ProductionEvent) => void>()
   private readonly connectionListeners = new Set<(status: ConnectionStatus) => void>()
 
   constructor(options: MockProductionAdapterOptions = {}) {
-    this.cycleSeconds = options.cycleSeconds ?? 10
+    this.server = options.server ?? new MockServer()
+    this.cycleSeconds = options.cycleSeconds ?? 15
     this.simNow = options.simNow ?? Date.now()
     this.online = options.online ?? true
     this.rawCountOverride = options.rawCountOverride ?? null
@@ -96,7 +96,7 @@ export class MockProductionAdapter implements ProductionAdapter {
       count,
       maxCap,
       theoretical,
-      activeAlerts: Array.from(this.activeAlerts.values()),
+      activeAlerts: this.server.getActiveAlerts(),
     }
   }
 
@@ -104,31 +104,15 @@ export class MockProductionAdapter implements ProductionAdapter {
     if (!this.online || !this.connected) {
       throw new AdapterNetworkError('Simulated network offline')
     }
-    if (!isAndonReport(report)) {
-      throw new AdapterRequestError('Invalid AndonReport payload')
-    }
 
-    const existing = this.processedAcks.get(report.idempotencyKey)
-    if (existing) {
-      return { ...existing, duplicate: true }
+    const ack = this.server.acceptReport(report, this.simNow)
+    if (!ack.duplicate) {
+      if (report.action === 'RAISE') {
+        this.emitEvent({ type: 'ANDON_RAISED', report })
+      } else {
+        this.emitEvent({ type: 'ANDON_RESOLVED', report })
+      }
     }
-
-    const ack: AndonAck = {
-      idempotencyKey: report.idempotencyKey,
-      alertId: report.alertId,
-      acceptedAt: this.simNow,
-      duplicate: false,
-    }
-    this.processedAcks.set(report.idempotencyKey, ack)
-
-    if (report.action === 'RAISE') {
-      this.activeAlerts.set(report.alertId, report)
-      this.emitEvent({ type: 'ANDON_RAISED', report })
-    } else {
-      this.activeAlerts.delete(report.alertId)
-      this.emitEvent({ type: 'ANDON_RESOLVED', report })
-    }
-
     return ack
   }
 

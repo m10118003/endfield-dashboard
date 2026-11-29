@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { MockProductionAdapter } from '@/services/adapters/mockProductionAdapter'
+import { RestProductionAdapter } from '@/services/adapters/restProductionAdapter'
+import { WebSocketProductionAdapter } from '@/services/adapters/websocketProductionAdapter'
+import { createProductionAdapter } from '@/services/createProductionAdapter'
+import { MemoryStorage } from '@/services/offline/safeStorage'
+import { MockServer } from '@/services/simulator/mockServer'
 import {
   AdapterNetworkError,
+  AdapterNotImplementedError,
   AdapterRequestError,
   isAndonReport,
   isRetryableAdapterError,
@@ -15,21 +21,23 @@ function makeReport(overrides: Partial<AndonReport> = {}): AndonReport {
     idempotencyKey: 'idem-001',
     alertId: 'alert-001',
     action: 'RAISE',
-    type: 'EQUIPMENT',
+    code: 'EQUIPMENT_FAULT',
     lineId: 'LINE-A1',
     stationId: 'ST-03',
-    occurredAt: tpe('2026-11-20T10:00:00.000'),
+    occurredAt: tpe('2026-11-30T10:00:00.000'),
     ...overrides,
   }
 }
 
 describe('productionAdapter helpers', () => {
-  it('isAndonReport 驗證必要欄位與列舉值', () => {
+  it('isAndonReport 驗證 v2 6 大工廠異常代碼與必要欄位', () => {
     expect(isAndonReport(makeReport())).toBe(true)
+    expect(isAndonReport(makeReport({ code: 'SAFETY_EHS', stopsLine: true }))).toBe(true)
     expect(isAndonReport(null)).toBe(false)
     expect(isAndonReport(makeReport({ idempotencyKey: '   ' }))).toBe(false)
     expect(isAndonReport(makeReport({ occurredAt: Number.NaN }))).toBe(false)
     expect(isAndonReport({ ...makeReport(), action: 'UNKNOWN' })).toBe(false)
+    expect(isAndonReport({ ...makeReport(), code: 'INVALID_CODE' })).toBe(false)
   })
 
   it('isRetryableAdapterError 僅對 AdapterNetworkError 回傳 true', () => {
@@ -40,10 +48,17 @@ describe('productionAdapter helpers', () => {
 })
 
 describe('MockProductionAdapter', () => {
-  it('getSnapshot 依動態公式計算 maxCap 並對超額 rawCount 執行 clampCount 防呆', async () => {
-    const adapter = new MockProductionAdapter({
+  function createIsolated(options: ConstructorParameters<typeof MockProductionAdapter>[0] = {}) {
+    return new MockProductionAdapter({
+      server: new MockServer({ storage: new MemoryStorage() }),
+      ...options,
+    })
+  }
+
+  it('getSnapshot 依動態公式計算並對超額 rawCount 執行防呆收斂', async () => {
+    const adapter = createIsolated({
       cycleSeconds: 10,
-      simNow: tpe('2026-11-20T10:00:00.000'), // 早班經過 2 小時
+      simNow: tpe('2026-11-30T10:00:00.000'),
       rawCountOverride: 9999,
     })
 
@@ -56,8 +71,8 @@ describe('MockProductionAdapter', () => {
   })
 
   it('submitAndonReport 冪等去重：同一個 idempotencyKey 重送第二次回傳 duplicate=true 且不重複寫入', async () => {
-    const adapter = new MockProductionAdapter({
-      simNow: tpe('2026-11-20T10:05:00.000'),
+    const adapter = createIsolated({
+      simNow: tpe('2026-11-30T10:05:00.000'),
     })
     const events: string[] = []
     adapter.subscribe((e) => events.push(e.type))
@@ -74,7 +89,6 @@ describe('MockProductionAdapter', () => {
     const snap = await adapter.getSnapshot('LINE-A1')
     expect(snap.activeAlerts).toHaveLength(1)
 
-    // 解除安燈
     await adapter.submitAndonReport(
       makeReport({ idempotencyKey: 'key-124', alertId: 'alt-1', action: 'RESOLVE' }),
     )
@@ -83,7 +97,7 @@ describe('MockProductionAdapter', () => {
   })
 
   it('網路斷線時拋出 AdapterNetworkError（可重試），連線恢復後可正常送出', async () => {
-    const adapter = new MockProductionAdapter({ online: true })
+    const adapter = createIsolated({ online: true })
     const onConn = vi.fn()
     adapter.onConnectionChange(onConn)
 
@@ -93,15 +107,41 @@ describe('MockProductionAdapter', () => {
 
     await expect(adapter.submitAndonReport(makeReport())).rejects.toThrow(AdapterNetworkError)
 
-    try {
-      await adapter.submitAndonReport(makeReport())
-    } catch (err) {
-      expect(isRetryableAdapterError(err)).toBe(true)
-    }
-
     adapter.setOnline(true)
     expect(adapter.getConnectionStatus()).toBe('online')
     const ack = await adapter.submitAndonReport(makeReport())
     expect(ack.duplicate).toBe(false)
+  })
+})
+
+describe('ProductionAdapter 契約測試（Factory & Stubs）', () => {
+  it.each([
+    ['mock', MockProductionAdapter],
+    ['websocket', WebSocketProductionAdapter],
+    ['rest', RestProductionAdapter],
+  ] as const)('createProductionAdapter("%s") 回傳正確實作且具備完整介面', (kind, Ctor) => {
+    const adapter = createProductionAdapter(kind)
+    expect(adapter).toBeInstanceOf(Ctor)
+    expect(adapter.kind).toBe(kind)
+    expect(typeof adapter.connect).toBe('function')
+    expect(typeof adapter.disconnect).toBe('function')
+    expect(typeof adapter.getSnapshot).toBe('function')
+    expect(typeof adapter.submitAndonReport).toBe('function')
+    const unsub1 = adapter.subscribe(() => {})
+    const unsub2 = adapter.onConnectionChange(() => {})
+    expect(typeof unsub1).toBe('function')
+    expect(typeof unsub2).toBe('function')
+    unsub1()
+    unsub2()
+  })
+
+  it.each([
+    ['websocket', new WebSocketProductionAdapter()],
+    ['rest', new RestProductionAdapter()],
+  ] as const)('%s stub 呼叫傳輸方法明確拋出 AdapterNotImplementedError', async (_name, stub) => {
+    expect(stub.getConnectionStatus()).toBe('offline')
+    await expect(stub.connect()).rejects.toThrow(AdapterNotImplementedError)
+    await expect(stub.getSnapshot('LINE-A1')).rejects.toThrow(AdapterNotImplementedError)
+    await expect(stub.submitAndonReport(makeReport())).rejects.toThrow(AdapterNotImplementedError)
   })
 })
