@@ -17,7 +17,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Progress } from '@/components/ui/progress'
 import {
   Select,
   SelectContent,
@@ -25,107 +24,134 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
 import { Toaster } from '@/components/ui/sonner'
-import { CumulativeOutputChart } from '@/features/board/chart/CumulativeOutputChart'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import {
-  calcDefaultLagThreshold,
-  detectLagIntervals,
-  generateSampleHourlyPoints,
-} from '@/features/board/chart/buildCumulativeOutputOption'
+  ANDON_ISSUES,
+  buildShiftSummary,
+  createDemoScenario,
+  transition,
+  type LineState,
+} from '@/domain/lineStateMachine'
+import { formatLocalTime, getNextShift } from '@/domain/shiftCalendar'
+import {
+  PRODUCT_MODELS,
+  buildTrajectoryPoints,
+  calcUnitsPerHour,
+  findProductModel,
+} from '@/domain/trajectory'
+import { ProductionTrajectoryChart } from '@/features/board/chart/ProductionTrajectoryChart'
+import {
+  detectTrajectoryLagIntervals,
+  type ChartAlertMarker,
+} from '@/features/board/chart/buildTrajectoryOption'
+import { KpiCards } from '@/features/board/components/KpiCards'
+import { deriveKpiMetrics, formatDowntime } from '@/features/board/components/kpiMetrics'
 import { MockProductionAdapter } from '@/services/adapters/mockProductionAdapter'
 import { AdapterNetworkError, type AndonReport } from '@/services/productionAdapter'
-import { calcMaxCap, calcTheoreticalOutput } from '@/domain/legacyCapacity'
-import { formatLocalTime, getNextShift, resolveShift } from '@/domain/shiftCalendar'
-import {
-  CYCLE_OPTIONS,
-  calcAchievementRate,
-  calcUnitsPerHour,
-  clampCount,
-  type CycleSeconds,
-} from '@/domain/trajectory'
-
-type ShiftScenarioKey = 'day' | 'pre-midnight' | 'post-midnight'
-
-const SCENARIO_PRESETS: Record<
-  ShiftScenarioKey,
-  { label: string; isoLocal: string; elapsedHours: number }
-> = {
-  day: {
-    label: '早班進行中（12:00）',
-    isoLocal: '2026-11-20T12:00:00.000',
-    elapsedHours: 4,
-  },
-  'pre-midnight': {
-    label: '中班跨日前（23:59:59）',
-    isoLocal: '2026-11-20T23:59:59.000',
-    elapsedHours: 8,
-  },
-  'post-midnight': {
-    label: '晚班跨日後（00:00:00）',
-    isoLocal: '2026-11-21T00:00:00.000',
-    elapsedHours: 1,
-  },
-}
 
 export function App() {
+  const initialDemo = useMemo(() => createDemoScenario(), [])
   const adapterRef = useRef<MockProductionAdapter | null>(null)
   if (!adapterRef.current) {
-    adapterRef.current = new MockProductionAdapter({ cycleSeconds: 10, online: true })
+    adapterRef.current = new MockProductionAdapter({
+      cycleSeconds: 15,
+      simNow: initialDemo.simNow,
+      online: true,
+    })
   }
 
-  const [cycleSeconds, setCycleSeconds] = useState<CycleSeconds>(10)
-  const [pendingCycle, setPendingCycle] = useState<CycleSeconds | null>(null)
-  const [scenario, setScenario] = useState<ShiftScenarioKey>('day')
-  const [simulateDrop, setSimulateDrop] = useState(true)
+  const [lineState, setLineState] = useState<LineState>(initialDemo.state)
+  const [simNow, setSimNow] = useState<number>(initialDemo.simNow)
+  const [pendingModelId, setPendingModelId] = useState<string | null>(null)
   const [isOnline, setIsOnline] = useState(true)
   const [outboxCount, setOutboxCount] = useState(0)
   const [handoverOpen, setHandoverOpen] = useState(false)
 
-  const currentPreset = SCENARIO_PRESETS[scenario]
-  const simNow = Date.parse(`${currentPreset.isoLocal}+08:00`)
-
-  const shift = useMemo(() => resolveShift(simNow), [simNow])
+  const { shift, segments, actualSeries, alertLog } = lineState.ctx
   const nextShift = useMemo(() => getNextShift(shift), [shift])
 
-  const maxCap = calcMaxCap(cycleSeconds)
-  const unitsPerHour = calcUnitsPerHour(cycleSeconds)
-  const theoretical = calcTheoreticalOutput(shift.shiftStartTime, simNow, cycleSeconds)
-
-  const points = useMemo(
+  const chartAlerts: ChartAlertMarker[] = useMemo(
     () =>
-      generateSampleHourlyPoints(shift, cycleSeconds, {
-        elapsedHours: currentPreset.elapsedHours,
-        simulateDrop,
+      alertLog.map((entry) => ({
+        alertId: entry.alertId,
+        code: entry.code,
+        severity: ANDON_ISSUES[entry.code].severity,
+        raisedAt: entry.raisedAt,
+        resolvedAt: entry.resolvedAt,
+      })),
+    [alertLog],
+  )
+
+  const trajectoryPoints = useMemo(
+    () =>
+      buildTrajectoryPoints(shift, segments, actualSeries, simNow, {
+        markers: chartAlerts.map((a) => a.raisedAt),
       }),
-    [shift, cycleSeconds, currentPreset.elapsedHours, simulateDrop],
+    [shift, segments, actualSeries, simNow, chartAlerts],
   )
 
-  const latestActualRaw = useMemo(() => {
-    const valid = points.filter((p) => p.actualCumulative !== null)
-    return valid[valid.length - 1]?.actualCumulative ?? 0
-  }, [points])
-
-  const actualCount = clampCount(latestActualRaw, maxCap)
-  const capProgressPercent = maxCap > 0 ? Math.min(100, Math.round((actualCount / maxCap) * 100)) : 0
-  const achievement = calcAchievementRate(actualCount, theoretical)
-  const lagThreshold = calcDefaultLagThreshold(cycleSeconds)
   const lagIntervals = useMemo(
-    () => detectLagIntervals(points, lagThreshold, cycleSeconds),
-    [points, lagThreshold, cycleSeconds],
+    () => detectTrajectoryLagIntervals(trajectoryPoints),
+    [trajectoryPoints],
   )
 
-  function handleCycleSelectChange(value: string) {
-    const parsed = Number(value) as CycleSeconds
-    if (parsed === cycleSeconds) return
-    setPendingCycle(parsed)
+  const kpi = useMemo(() => deriveKpiMetrics(lineState, simNow), [lineState, simNow])
+
+  const previewSummary = useMemo(
+    () => buildShiftSummary(lineState.ctx, simNow),
+    [lineState.ctx, simNow],
+  )
+
+  const currentModelId =
+    lineState.status === 'RUNNING'
+      ? lineState.current.modelId
+      : lineState.status === 'CHANGEOVER'
+        ? lineState.pending.modelId
+        : ''
+
+  const pendingModel = pendingModelId ? findProductModel(pendingModelId) : undefined
+
+  function handleModelSelectChange(modelId: string) {
+    if (modelId === currentModelId) return
+    setPendingModelId(modelId)
   }
 
-  function confirmCycleChange() {
-    if (pendingCycle === null) return
-    setCycleSeconds(pendingCycle)
-    adapterRef.current?.setCycleSeconds(pendingCycle)
-    toast.success(`已切換節拍為 ${pendingCycle}s/件（物理上限 maxCap = ${calcMaxCap(pendingCycle)} 件）`)
-    setPendingCycle(null)
+  function confirmModelSwitch(mode: 'IMMEDIATE' | 'CHANGEOVER') {
+    if (!pendingModelId || !pendingModel) return
+    const nextAt = Math.min(simNow + 60_000, shift.shiftEndTime - 1)
+    setLineState((prev) => {
+      if (prev.status === 'STANDBY') {
+        return transition(prev, {
+          type: 'START_PRODUCTION',
+          at: nextAt,
+          modelId: pendingModelId,
+        })
+      }
+      return transition(prev, {
+        type: 'CHANGE_MODEL',
+        at: nextAt,
+        modelId: pendingModelId,
+        mode,
+      })
+    })
+    setSimNow(nextAt)
+    adapterRef.current?.setCycleSeconds(pendingModel.defaultCycleSeconds)
+    toast.success(
+      mode === 'CHANGEOVER'
+        ? `已進入換線整備，目標機型：${pendingModel.name}（${pendingModel.defaultCycleSeconds}s/件）`
+        : `已立即換型：${pendingModel.name}（${pendingModel.defaultCycleSeconds}s/件 · 歷史區段保留不回溯）`,
+    )
+    setPendingModelId(null)
+  }
+
+  function handleCompleteChangeover() {
+    if (lineState.status !== 'CHANGEOVER') return
+    const nextAt = Math.min(simNow + 10 * 60_000, shift.shiftEndTime - 1)
+    setLineState((prev) => transition(prev, { type: 'COMPLETE_CHANGEOVER', at: nextAt }))
+    setSimNow(nextAt)
+    toast.success(`換線完成，正式開始生產 ${lineState.pending.modelName}`)
   }
 
   function handleToggleNetwork() {
@@ -148,19 +174,31 @@ export function App() {
   async function handleRaiseSampleAndon() {
     const adapter = adapterRef.current
     if (!adapter) return
+    const nextAt = Math.min(simNow + 60_000, shift.shiftEndTime - 1)
+    const alertId = `alert-${nextAt}`
     const report: AndonReport = {
-      idempotencyKey: `idem-${Date.now()}`,
-      alertId: `alert-${Date.now()}`,
+      idempotencyKey: `idem-${nextAt}`,
+      alertId,
       action: 'RAISE',
       type: 'EQUIPMENT',
       lineId: 'LINE-A1',
       stationId: 'ST-03',
-      occurredAt: simNow,
+      occurredAt: nextAt,
       note: '設備感測節拍異常掉拍',
     }
+    setLineState((prev) =>
+      transition(prev, {
+        type: 'RAISE_ALERT',
+        at: nextAt,
+        alertId,
+        code: 'EQUIPMENT_FAULT',
+        note: report.note,
+      }),
+    )
+    setSimNow(nextAt)
     try {
       await adapter.submitAndonReport(report)
-      toast.success('已送出設備安燈回報（線上即時同步）')
+      toast.success('已送出機台異常安燈（線上即時同步並標記於軌跡圖）')
     } catch (err) {
       if (err instanceof AdapterNetworkError) {
         setOutboxCount((c) => c + 1)
@@ -169,204 +207,198 @@ export function App() {
     }
   }
 
+  function handleResetDemo() {
+    const fresh = createDemoScenario()
+    setLineState(fresh.state)
+    setSimNow(fresh.simNow)
+    toast.info('已重載早班 12:30 多機型真實軌跡範本')
+  }
+
   return (
-    <div className="min-h-screen bg-background text-foreground p-6">
-      <Toaster position="top-right" richColors />
+    <TooltipProvider>
+      <div className="min-h-screen bg-background text-foreground p-6">
+        <Toaster position="top-right" richColors />
 
-      <div className="mx-auto max-w-6xl space-y-6">
-        {/* 頂部戰情室標題與操作列 */}
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold tracking-tight">
-                IIoT 產線安燈看板（Andon Dashboard）
-              </h1>
-              <Badge variant={isOnline ? 'default' : 'destructive'}>
-                {isOnline ? 'ONLINE' : `OFFLINE · 待送 ${outboxCount} 筆`}
-              </Badge>
-              {lagIntervals.length > 0 && (
-                <Badge variant="destructive">掉拍警示 {lagIntervals.length} 區間</Badge>
+        <div className="mx-auto max-w-6xl space-y-6">
+          {/* 頂部看板標題與操作列 */}
+          <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
+            <div>
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-2xl font-bold tracking-tight">
+                  IIoT 產線安燈看板（Andon Dashboard）
+                </h1>
+                <Badge variant={isOnline ? 'default' : 'destructive'}>
+                  {isOnline ? 'ONLINE' : `OFFLINE · 待送 ${outboxCount} 筆`}
+                </Badge>
+                {lagIntervals.length > 0 && (
+                  <Badge variant="destructive">掉拍警示 {lagIntervals.length} 區間</Badge>
+                )}
+              </div>
+              <p className="text-sm text-muted-foreground mt-1 tabular-nums">
+                產線 LINE-A1 · 生產日 {shift.businessDate} · {shift.label}（
+                {formatLocalTime(shift.shiftStartTime)}–{formatLocalTime(shift.shiftEndTime)}）·
+                模擬時間 {formatLocalTime(simNow)}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Select value={currentModelId} onValueChange={handleModelSelectChange}>
+                <SelectTrigger className="w-[235px]" aria-label="切換生產機型與節拍">
+                  <SelectValue placeholder="選擇生產機型" />
+                </SelectTrigger>
+                <SelectContent>
+                  {PRODUCT_MODELS.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.name}（{m.defaultCycleSeconds}s · {calcUnitsPerHour(m.defaultCycleSeconds)}/h）
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              {lineState.status === 'CHANGEOVER' && (
+                <Button variant="default" onClick={handleCompleteChangeover}>
+                  完成換線開線
+                </Button>
               )}
-            </div>
-            <p className="text-sm text-muted-foreground mt-1">
-              產線 LINE-A1 · 生產日 {shift.businessDate} · {shift.label}（
-              {formatLocalTime(shift.shiftStartTime)}–{formatLocalTime(shift.shiftEndTime)}）·
-              節拍 {cycleSeconds}s/件（{unitsPerHour} 件/小時）
-            </p>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Select value={String(cycleSeconds)} onValueChange={handleCycleSelectChange}>
-              <SelectTrigger className="w-[180px]" aria-label="選擇機型節拍週期">
-                <SelectValue placeholder="選擇節拍週期" />
-              </SelectTrigger>
-              <SelectContent>
-                {CYCLE_OPTIONS.map((c) => (
-                  <SelectItem key={c} value={String(c)}>
-                    {c}s/件（上限 {calcMaxCap(c)}）
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Button
-              variant={isOnline ? 'outline' : 'destructive'}
-              onClick={handleToggleNetwork}
-            >
-              {isOnline ? '模擬網路斷線' : '恢復網路連線'}
-            </Button>
-
-            <Button variant="secondary" onClick={handleRaiseSampleAndon}>
-              觸發安燈測試
-            </Button>
-
-            <Button onClick={() => setHandoverOpen(true)}>換班交接摘要</Button>
-          </div>
-        </header>
-
-        {/* 跨日邊界與掉拍情境切換 */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {(Object.keys(SCENARIO_PRESETS) as ShiftScenarioKey[]).map((key) => (
               <Button
-                key={key}
-                size="sm"
-                variant={scenario === key ? 'default' : 'outline'}
-                onClick={() => setScenario(key)}
+                variant={isOnline ? 'outline' : 'destructive'}
+                onClick={handleToggleNetwork}
               >
-                {SCENARIO_PRESETS[key].label}
+                {isOnline ? '模擬網路斷線' : '恢復網路連線'}
               </Button>
-            ))}
-          </div>
-          <Button
-            size="sm"
-            variant={simulateDrop ? 'destructive' : 'outline'}
-            onClick={() => setSimulateDrop((v) => !v)}
-          >
-            {simulateDrop ? '掉拍模擬：開啟' : '掉拍模擬：關閉'}
-          </Button>
-        </div>
 
-        {/* 核心 KPI 卡片列 */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <Button variant="secondary" onClick={handleRaiseSampleAndon}>
+                觸發機台異常
+              </Button>
+
+              <Button variant="outline" onClick={handleResetDemo}>
+                重載範例
+              </Button>
+
+              <Button onClick={() => setHandoverOpen(true)}>換班交接摘要</Button>
+            </div>
+          </header>
+
+          {/* 新版 3 張核心 KPI 卡片（取代舊版固定上限進度卡） */}
+          <KpiCards metrics={kpi} shiftKey={shift.shiftKey} />
+
+          {/* ECharts 6 分段生產軌跡圖 */}
           <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>實際累計 / 理論產量</CardDescription>
-              <CardTitle className="text-3xl tabular-nums">
-                {actualCount} <span className="text-base text-muted-foreground">/ {theoretical} 件</span>
-              </CardTitle>
+            <CardHeader>
+              <CardTitle>本班分段生產軌跡圖（Segmented Production Trajectory）</CardTitle>
+              <CardDescription>
+                X 軸固定整班 8 小時（HH:mm）；虛線為分段斜率累計目標與班末預估，實線為截至目前之實際累計產量；自動標記換線整備區間、換型轉折點、異常垂直線與掉拍區間
+              </CardDescription>
             </CardHeader>
             <CardContent>
-              <p className="text-xs text-muted-foreground">
-                班別鍵值：<code className="text-foreground">{shift.shiftKey}</code>
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>動態班別物理上限（28,800 / {cycleSeconds}s）</CardDescription>
-              <CardTitle className="text-3xl tabular-nums">
-                {maxCap} <span className="text-base text-muted-foreground">件</span>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              <Progress value={capProgressPercent} aria-label="班別產能進度" />
-              <p className="text-xs text-muted-foreground">已達物理上限 {capProgressPercent}%</p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>即時達成率 / 掉拍狀態</CardDescription>
-              <CardTitle className="text-3xl tabular-nums">
-                {achievement === null ? '—' : `${(achievement * 100).toFixed(1)}%`}
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-xs text-muted-foreground">
-                掉拍警示門檻：落後理想基準 &gt; {lagThreshold} 件
-              </p>
+              <ProductionTrajectoryChart
+                shift={shift}
+                points={trajectoryPoints}
+                segments={segments}
+                alerts={chartAlerts}
+                simNow={simNow}
+                theme="dark"
+              />
             </CardContent>
           </Card>
         </div>
 
-        {/* ECharts 本班每小時產出累計曲線圖 */}
-        <Card>
-          <CardHeader>
-            <CardTitle>本班每小時產出累計曲線圖</CardTitle>
-            <CardDescription>
-              系列 A 虛線為理想基準線（{unitsPerHour} 件/小時），系列 B 實線為實際累計產量；落後超過門檻自動標記紅色掉拍區間與警示點
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <CumulativeOutputChart
-              cycleSeconds={cycleSeconds}
-              points={points}
-              lagThreshold={lagThreshold}
-            />
-          </CardContent>
-        </Card>
+        {/* Dialog 1：班中換型二次確認（Q7-A：支援立即換型或進入換線整備） */}
+        <Dialog
+          open={pendingModelId !== null}
+          onOpenChange={(open) => !open && setPendingModelId(null)}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>確認切換生產機型？</DialogTitle>
+              <DialogDescription>
+                目標機型：{pendingModel?.name ?? ''}（
+                {pendingModel ? `${pendingModel.defaultCycleSeconds}s/件 · ${calcUnitsPerHour(pendingModel.defaultCycleSeconds)} 件/h` : ''}
+                ）。系統將封存目前生產區段並從當下時間起套用新節拍，不回溯覆寫歷史區段。
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button variant="outline" onClick={() => setPendingModelId(null)}>
+                取消
+              </Button>
+              <Button variant="secondary" onClick={() => confirmModelSwitch('CHANGEOVER')}>
+                進入換線整備
+              </Button>
+              <Button onClick={() => confirmModelSwitch('IMMEDIATE')}>立即換型開線</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Dialog 2：換班交接摘要（含各分段機型產出明細） */}
+        <Dialog open={handoverOpen} onOpenChange={setHandoverOpen}>
+          <DialogContent className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle>
+                換班交接摘要（{shift.label} → {nextShift.label}）
+              </DialogTitle>
+              <DialogDescription>
+                生產日 {shift.businessDate} · 班別鍵 {shift.shiftKey} 分段結算預覽
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3 text-sm">
+              <div className="grid grid-cols-2 gap-2">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">累計實際 / 目標</span>
+                  <span className="font-semibold tabular-nums">
+                    {previewSummary.totalActual.toLocaleString('en-US')} /{' '}
+                    {previewSummary.totalTarget.toLocaleString('en-US')} 件
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">累計停機 / 換型</span>
+                  <span className="font-semibold tabular-nums">
+                    {formatDowntime(previewSummary.downtimeMs)} · {previewSummary.changeoverCount} 次
+                  </span>
+                </div>
+              </div>
+              <Separator />
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-muted-foreground">各區段生產明細</p>
+                {previewSummary.segments.map((seg) => (
+                  <div
+                    key={seg.segmentId}
+                    className="flex items-center justify-between rounded-md border border-border/60 px-3 py-1.5 text-xs tabular-nums"
+                  >
+                    <div>
+                      <span className="font-medium text-foreground">
+                        {formatLocalTime(seg.startTime)}–{formatLocalTime(seg.endTime)}
+                      </span>
+                      <span className="ml-2 text-muted-foreground">
+                        {seg.kind === 'PRODUCTION'
+                          ? `${seg.modelName} (${seg.cycleSeconds}s)`
+                          : seg.kind === 'CHANGEOVER'
+                            ? '換線整備'
+                            : '待命中'}
+                      </span>
+                    </div>
+                    <span className="font-medium">
+                      {seg.kind === 'PRODUCTION' ? `${seg.actual} / ${seg.target} 件` : '目標 0 件'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <Separator />
+              <div className="flex justify-between text-xs">
+                <span className="text-muted-foreground">下一班接續</span>
+                <span className="font-medium tabular-nums">
+                  {nextShift.businessDate} {nextShift.label}（
+                  {formatLocalTime(nextShift.shiftStartTime)}–{formatLocalTime(nextShift.shiftEndTime)}）
+                </span>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button onClick={() => setHandoverOpen(false)}>關閉摘要</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
-
-      {/* Dialog 1：機型節拍切換二次確認 */}
-      <Dialog open={pendingCycle !== null} onOpenChange={(open) => !open && setPendingCycle(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>確認切換產線機型節拍？</DialogTitle>
-            <DialogDescription>
-              將節拍從 {cycleSeconds}s/件 切換為 {pendingCycle ?? cycleSeconds}s/件 後，系統會即時依公式
-              28,800 / {pendingCycle ?? cycleSeconds} 重算本班理想基準線與物理上限（
-              {pendingCycle !== null ? calcMaxCap(pendingCycle) : maxCap} 件）。
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setPendingCycle(null)}>
-              取消
-            </Button>
-            <Button onClick={confirmCycleChange}>確認切換</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Dialog 2：換班交接摘要 */}
-      <Dialog open={handoverOpen} onOpenChange={setHandoverOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>換班交接摘要（{shift.label} → {nextShift.label}）</DialogTitle>
-            <DialogDescription>
-              生產日 {shift.businessDate} · 班別鍵 {shift.shiftKey} 結算預覽
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">實際累計 / 理論產量</span>
-              <span className="font-medium tabular-nums">
-                {actualCount} / {theoretical} 件
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">班別物理上限 (maxCap)</span>
-              <span className="font-medium tabular-nums">{maxCap} 件</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">偵測掉拍區間數</span>
-              <span className="font-medium tabular-nums">{lagIntervals.length} 區間</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">下一班接續</span>
-              <span className="font-medium">
-                {nextShift.businessDate} {nextShift.label}（
-                {formatLocalTime(nextShift.shiftStartTime)}–{formatLocalTime(nextShift.shiftEndTime)}）
-              </span>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button onClick={() => setHandoverOpen(false)}>關閉摘要</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+    </TooltipProvider>
   )
 }
 

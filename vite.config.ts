@@ -19,7 +19,13 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     coverage: {
       provider: 'v8',
-      include: ['src/domain/**', 'src/services/**', 'src/features/**/chart/**'],
+      include: [
+        'src/domain/**',
+        'src/charts/**',
+        'src/services/**',
+        'src/features/**/chart/**',
+        'src/features/**/components/kpiMetrics.ts',
+      ],
       reporter: ['text', 'lcov'],
     },
   },
