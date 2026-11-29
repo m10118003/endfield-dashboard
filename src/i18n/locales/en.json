@@ -24,7 +24,11 @@
     "themeDark": "Dark",
     "themeDaylight": "Daylight",
     "switchThemeAria": "Switch display theme",
-    "switchLanguageAria": "Switch display language"
+    "switchLanguageAria": "Switch display language",
+    "displayScaleAria": "Switch UI display scale",
+    "scale100": "100%",
+    "scale125": "125%",
+    "scale150": "150% TV"
   },
   "shifts": {
     "DAY": "Day Shift",
@@ -84,6 +88,9 @@
     "tooltipModel": "Model",
     "tooltipCycle": "Takt",
     "tooltipAlerts": "Alerts",
+    "timelineTitle": "Shift Events:",
+    "timelineActive": "Open",
+    "timelineResolvedAt": "Resolved {{time}}",
     "segmentKinds": {
       "STANDBY": "Standby",
       "PRODUCTION": "Production",

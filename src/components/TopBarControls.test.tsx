@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import i18n, { LOCALE_STORAGE_KEY, setAppLocale } from '@/i18n'
+import { DISPLAY_SCALE_STORAGE_KEY, DisplayScaleProvider } from '@/theme/DisplayScaleProvider'
 import { THEME_STORAGE_KEY, ThemeProvider } from '@/theme/ThemeProvider'
 import { TopBarControls } from './TopBarControls'
 
@@ -48,5 +49,21 @@ describe('TopBarControls — 主題與繁中/EN 快捷切換', () => {
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('daylight')
     expect(document.documentElement.getAttribute('data-theme')).toBe('daylight')
     expect(document.documentElement.classList.contains('dark')).toBe(false)
+  })
+
+  it('點擊顯示倍率按鈕切換 125% / 150% TV 並同步 --ui-scale 與 localStorage', () => {
+    render(
+      <ThemeProvider defaultTheme="dark">
+        <DisplayScaleProvider defaultScale={1}>
+          <TooltipProvider>
+            <TopBarControls />
+          </TooltipProvider>
+        </DisplayScaleProvider>
+      </ThemeProvider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '150% TV' }))
+    expect(localStorage.getItem(DISPLAY_SCALE_STORAGE_KEY)).toBe('1.5')
+    expect(document.documentElement.style.getPropertyValue('--ui-scale')).toBe('1.5')
   })
 })

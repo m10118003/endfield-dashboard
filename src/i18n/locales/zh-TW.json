@@ -24,7 +24,11 @@
     "themeDark": "戰情深色",
     "themeDaylight": "高對比亮色",
     "switchThemeAria": "切換顯示主題",
-    "switchLanguageAria": "切換顯示語言"
+    "switchLanguageAria": "切換顯示語言",
+    "displayScaleAria": "切換介面顯示倍率",
+    "scale100": "100%",
+    "scale125": "125%",
+    "scale150": "150% TV"
   },
   "shifts": {
     "DAY": "早班",
@@ -84,6 +88,9 @@
     "tooltipModel": "生產機型",
     "tooltipCycle": "區段節拍",
     "tooltipAlerts": "異常事件",
+    "timelineTitle": "本班事件軸：",
+    "timelineActive": "未解除",
+    "timelineResolvedAt": "{{time}} 解除",
     "segmentKinds": {
       "STANDBY": "待命中",
       "PRODUCTION": "生產中",

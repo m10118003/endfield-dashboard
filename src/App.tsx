@@ -45,6 +45,7 @@ import {
   findProductModel,
 } from '@/domain/trajectory'
 import { ProductionTrajectoryChart } from '@/features/board/chart/ProductionTrajectoryChart'
+import { ShiftEventTimeline } from '@/features/board/chart/ShiftEventTimeline'
 import {
   detectTrajectoryLagIntervals,
   type ChartAlertMarker,
@@ -226,12 +227,30 @@ export function App() {
 
   return (
     <TooltipProvider>
-      <div className="min-h-screen bg-background text-foreground px-4 pt-4 pb-28 sm:px-6 sm:pt-5">
+      <div
+        className={
+          isBoard
+            ? `flex h-dvh w-screen flex-col overflow-hidden bg-background text-foreground px-5 pt-3.5 sm:px-7 sm:pt-4 ${
+                showSimulator ? 'pb-16' : 'pb-4'
+              }`
+            : 'min-h-screen bg-background text-foreground px-4 pt-4 pb-28 sm:px-6 sm:pt-5'
+        }
+      >
         <Toaster position="top-right" richColors />
 
-        <div className="mx-auto max-w-6xl space-y-4">
+        <div
+          className={
+            isBoard
+              ? 'flex min-h-0 flex-1 flex-col gap-3'
+              : 'mx-auto max-w-[1680px] space-y-4'
+          }
+        >
           {/* 頂部標題與跨模式控制列 */}
-          <header className="space-y-2.5 border-b border-border pb-3.5">
+          <header
+            className={`shrink-0 border-b border-border ${
+              isBoard ? 'pb-2.5' : 'space-y-2.5 pb-3.5'
+            }`}
+          >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -356,18 +375,26 @@ export function App() {
           </header>
 
           {/* 頂部即時異常橫幅（雙模式皆顯示，#/board 看板藉此與圖表標記線監控異常） */}
-          <AlertBanner alerts={activeAlerts} />
+          <div className="shrink-0">
+            <AlertBanner alerts={activeAlerts} />
+          </div>
 
           {/* 新版 3 張核心 KPI 卡片 */}
-          <KpiCards metrics={kpi} shiftKey={shift.shiftKey} />
+          <div className="shrink-0">
+            <KpiCards metrics={kpi} shiftKey={shift.shiftKey} />
+          </div>
 
-          {/* ECharts 6 分段生產軌跡圖 */}
-          <Card>
-            <CardHeader>
+          {/* ECharts 6 分段生產軌跡圖（#/board 滿版撐開，#/operator 依視窗高度自適應） */}
+          <Card className={isBoard ? 'flex min-h-0 flex-1 flex-col' : undefined}>
+            <CardHeader className={isBoard ? 'shrink-0 pb-2' : 'pb-2'}>
               <CardTitle>{t('chart.title')}</CardTitle>
               <CardDescription>{t('chart.description')}</CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent
+              className={
+                isBoard ? 'flex min-h-0 flex-1 flex-col pt-0' : 'flex flex-col pt-0'
+              }
+            >
               <ProductionTrajectoryChart
                 shift={shift}
                 points={trajectoryPoints}
@@ -377,7 +404,15 @@ export function App() {
                 theme={theme}
                 labels={chartLabels}
                 localeKey={i18n.language}
+                className={
+                  isBoard
+                    ? 'min-h-0 flex-1 w-full'
+                    : 'h-[44vh] min-h-[380px] w-full'
+                }
               />
+              <div className="shrink-0">
+                <ShiftEventTimeline segments={segments} alerts={chartAlerts} />
+              </div>
             </CardContent>
           </Card>
         </div>

@@ -90,6 +90,8 @@ export interface TrajectoryChartInput {
   alerts?: readonly ChartAlertMarker[]
   simNow: number
   theme?: ChartThemeMode
+  /** 響應式縮放倍率（結合容器寬度與 --ui-scale，預設 1） */
+  scale?: number
   /** 落後超過累計目標之比例門檻（預設 0.08 = 8%） */
   lagThresholdRatio?: number
   /** 掉拍最低件數門檻（預設 10 件，避免開線初期誤報） */
@@ -104,6 +106,10 @@ export interface TrajectoryLagInterval {
   worstPoint: TrajectoryPoint
 }
 
+const ALERT_STAGGER_WINDOW_MS = 30 * 60_000
+const SWITCH_STAGGER_WINDOW_MS = 60 * 60_000
+const NEAR_SHIFT_END_MS = 60 * 60_000
+
 function escapeHtml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
@@ -114,6 +120,13 @@ function escapeHtml(value: string): string {
 
 function formatNum(value: number): string {
   return value.toLocaleString('en-US')
+}
+
+/** 精簡機型名稱供圖表頂端水平標籤閱讀（例：`GX Eagle Transmission` → `GX Eagle`） */
+export function shortenModelName(name: string): string {
+  const parts = name.trim().split(/\s+/)
+  const compact = parts.slice(0, 2).join(' ')
+  return compact.length > 14 ? `${compact.slice(0, 13)}…` : compact
 }
 
 /**
@@ -170,7 +183,7 @@ export function detectTrajectoryLagIntervals(
 }
 
 /**
- * 格式化分鐘級 Tooltip HTML：時間、狀態、機型、節拍、累計目標 / 實際與差值。
+ * 格式化分鐘級 Tooltip HTML：時間、狀態、機型、節拍、累計目標 / 實際、差值與編號異常。
  */
 export function formatTrajectoryTooltip(
   point: TrajectoryPoint,
@@ -207,23 +220,26 @@ export function formatTrajectoryTooltip(
           : tokens.changeoverLine
   }
 
-  const nearbyAlerts = alerts.filter((a) => Math.abs(a.raisedAt - point.timestamp) <= 60_000)
+  const indexedAlerts = alerts.map((a, idx) => ({ alert: a, number: idx + 1 }))
+  const nearbyAlerts = indexedAlerts.filter(
+    ({ alert }) => Math.abs(alert.raisedAt - point.timestamp) <= 60_000,
+  )
   const alertsHtml =
     nearbyAlerts.length > 0
       ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid ${tokens.tooltipBorder};font-size:11px;">` +
         `<div style="color:${tokens.textMuted};margin-bottom:2px;">${escapeHtml(labels.tooltipAlerts)}</div>` +
         nearbyAlerts
-          .map((a) => {
-            const name = escapeHtml(a.label ?? labels.issueLabels[a.code])
-            const color = tokens.severityColors[a.severity]
-            return `<div style="color:${color};font-weight:600;">● ${formatLocalTime(a.raisedAt)} ${name}</div>`
+          .map(({ alert, number }) => {
+            const name = escapeHtml(alert.label ?? labels.issueLabels[alert.code])
+            const color = tokens.severityColors[alert.severity]
+            return `<div style="color:${color};font-weight:600;">⚠ #${number} · ${formatLocalTime(alert.raisedAt)} ${name}</div>`
           })
           .join('') +
         `</div>`
       : ''
 
   return [
-    `<div style="min-width:210px;font-variant-numeric:tabular-nums;">`,
+    `<div style="min-width:215px;font-variant-numeric:tabular-nums;">`,
     `<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px;font-weight:600;">`,
     `<span>${timeStr}</span>`,
     `<span style="font-size:11px;color:${tokens.textMuted};">${escapeHtml(stateBadge)}</span>`,
@@ -262,16 +278,18 @@ function findNearestPoint(
 }
 
 /**
- * 建立「分段生產軌跡圖」ECharts 6 Option（Q12-A）：
- * - X 軸固定整班 8 小時（time 軸，確保不同節拍斜率與不均勻換型時間點幾何準確）
- * - 單一左側 Y 軸（累計產量件數），移除舊版右側「上限進度 %」Y 軸
- * - 系列 1（累計目標）：分段斜率虛線，繪至 simNow
- * - 系列 2（班末預估）：從 simNow 銜接至班末之淡色預估虛線
- * - 系列 3（實際累計）：實線僅繪至 simNow（未來時間點為 null），含掉拍警示 markArea/markPoint
+ * 建立「分段生產軌跡圖」ECharts 6 Option（全面水平閱讀 + 響應式大螢幕等比縮放）：
+ * - X 軸固定整班 8 小時（time 軸），單一左側 Y 軸（Q12-A）
+ * - 所有標記均採 `rotate: 0` 水平閱讀：開線／換型精簡標籤置於區段頂部上方，異常僅顯示 `⚠ #1` 徽章並於 30 分鐘內自動垂直錯層
+ * - 實際累計折線與最新掉拍紅點 `z: 10` / `markPoint.z: 12` 嚴格高於輔助線 `z: 2`，差異標籤自動避讓班末邊界
  */
 export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryChartOption {
   const { shift, points, segments, simNow } = input
-  const alerts = input.alerts ?? []
+  const s = Math.max(0.85, Math.min(1.75, input.scale ?? 1))
+  const inShiftAlerts = (input.alerts ?? [])
+    .filter((a) => a.raisedAt >= shift.shiftStartTime && a.raisedAt <= shift.shiftEndTime)
+    .toSorted((a, b) => a.raisedAt - b.raisedAt)
+
   const tokens = getChartThemeTokens(input.theme ?? 'dark')
   const labels: TrajectoryChartLabels = {
     ...DEFAULT_TRAJECTORY_LABELS,
@@ -294,7 +312,9 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
   const projectionData: [number, number][] =
     futurePoints.length > 0
       ? [
-          ...(anchorPoint ? [[anchorPoint.timestamp, anchorPoint.targetCumulative] as [number, number]] : []),
+          ...(anchorPoint
+            ? [[anchorPoint.timestamp, anchorPoint.targetCumulative] as [number, number]]
+            : []),
           ...futurePoints.map((p): [number, number] => [p.timestamp, p.targetCumulative]),
         ]
       : []
@@ -303,9 +323,13 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
     p.actualCumulative,
   ])
 
-  // 1. 換線整備區間 markArea
+  const axisFont = Math.round(11.5 * s)
+  const badgeFont = Math.round(11 * s)
+  const legendFont = Math.round(12 * s)
+
+  // 1. 換線整備區間 markArea（水平標籤置於底部避免與頂端機型／異常徽章碰撞）
   const changeoverMarkAreas = segments
-    .filter((s) => s.kind === 'CHANGEOVER')
+    .filter((seg) => seg.kind === 'CHANGEOVER')
     .map((seg) => {
       const end = Math.min(seg.endTime ?? simNow, shift.shiftEndTime)
       return [
@@ -314,81 +338,109 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
       ]
     })
 
-  // 2. 開線 / 換型轉折 markLine + 異常回報垂直 markLine + simNow 標記線
+  // 2. 水平開線／換型標記 + 精簡水平異常徽章（30 分鐘內自動垂直錯層） + simNow 標記
   type MarkLineEntry = NonNullable<NonNullable<LineSeriesOption['markLine']>['data']>[number]
   const markLineData: MarkLineEntry[] = []
 
-  let prodIndex = 0
+  let lastSwitchAt = Number.NEGATIVE_INFINITY
+  let switchTier = 0
   for (const seg of segments) {
     if (seg.kind !== 'PRODUCTION' || !seg.modelName || !seg.cycleSeconds) continue
-    const prefix = prodIndex === 0 ? labels.modelStartPrefix : labels.modelSwitchPrefix
+    if (seg.startTime - lastSwitchAt <= SWITCH_STAGGER_WINDOW_MS) {
+      switchTier = (switchTier + 1) % 2
+    } else {
+      switchTier = 0
+    }
+    lastSwitchAt = seg.startTime
+
     const time = formatLocalTime(seg.startTime)
+    const shortName = shortenModelName(seg.modelName)
+    const nearLeft = seg.startTime - shift.shiftStartTime < 45 * 60_000
+    const nearRight = shift.shiftEndTime - seg.startTime < 60 * 60_000
+    const hasSoonNow = simNow > seg.startTime && simNow - seg.startTime < 75 * 60_000
+
     markLineData.push({
-      name: `${time} ${prefix} → ${seg.modelName} ${seg.cycleSeconds}${labels.cycleUnit}`,
+      name: `${time} ${shortName}`,
       xAxis: seg.startTime,
-      lineStyle: { color: tokens.modelSwitchLine, type: 'dashed', width: 1.5 },
+      lineStyle: { color: tokens.modelSwitchLine, type: 'dashed', width: +(1.25 * s).toFixed(1) },
       label: {
         show: true,
+        rotate: 0,
         formatter: '{b}',
-        position: 'insideEndTop',
+        position: 'end',
+        align: nearLeft ? 'left' : nearRight || hasSoonNow ? 'right' : 'center',
         color: tokens.modelSwitchLabel,
         backgroundColor: tokens.tooltipBg,
         borderColor: tokens.modelSwitchLine,
-        borderWidth: 0.75,
+        borderWidth: 1,
         borderRadius: 4,
-        padding: [2, 6],
-        fontSize: 10.5,
-        distance: [6, 12],
+        padding: [Math.round(2 * s), Math.round(6 * s)],
+        fontSize: badgeFont,
+        fontWeight: 600,
+        distance: Math.round((8 + switchTier * 22) * s),
       },
     })
-    prodIndex += 1
   }
 
-  let alertIndex = 0
-  for (const alert of alerts) {
-    if (alert.raisedAt < shift.shiftStartTime || alert.raisedAt > shift.shiftEndTime) continue
+  let lastAlertAt = Number.NEGATIVE_INFINITY
+  let alertTier = 0
+  inShiftAlerts.forEach((alert, idx) => {
+    if (alert.raisedAt - lastAlertAt <= ALERT_STAGGER_WINDOW_MS) {
+      alertTier = (alertTier + 1) % 3
+    } else {
+      alertTier = 0
+    }
+    lastAlertAt = alert.raisedAt
+
     const color = tokens.severityColors[alert.severity]
-    const title = alert.label ?? labels.issueLabels[alert.code]
-    const staggerY = 8 + (alertIndex % 2) * 26
+    // 正向 offset Y 將精簡水平異常徽章穩穩置於繪圖區頂端內側，並於 30 分鐘內向下垂直錯層
+    const yOffset = Math.round((14 + alertTier * 28) * s)
     markLineData.push({
-      name: `${formatLocalTime(alert.raisedAt)} ${title}`,
+      name: `⚠ #${idx + 1}`,
       xAxis: alert.raisedAt,
-      lineStyle: { color, type: 'solid', width: 1.5 },
+      lineStyle: { color, type: 'solid', width: +(1.5 * s).toFixed(1), opacity: 0.78 },
       label: {
         show: true,
+        rotate: 0,
         formatter: '{b}',
-        position: 'insideStartBottom',
+        position: 'insideEndTop',
+        align: 'center',
         color,
         backgroundColor: tokens.tooltipBg,
         borderColor: color,
-        borderWidth: 0.75,
+        borderWidth: 1,
         borderRadius: 4,
-        padding: [2, 6],
-        fontSize: 10.5,
+        padding: [Math.round(2 * s), Math.round(6 * s)],
+        fontSize: badgeFont,
         fontWeight: 'bold',
-        distance: [4, staggerY],
+        distance: 0,
+        offset: [0, yOffset],
       },
     })
-    alertIndex += 1
-  }
+  })
 
   if (simNow > shift.shiftStartTime && simNow < shift.shiftEndTime) {
+    const nearShiftEnd = shift.shiftEndTime - simNow < NEAR_SHIFT_END_MS
     markLineData.push({
       name: `${labels.nowMarker} ${formatLocalTime(simNow)}`,
       xAxis: simNow,
-      lineStyle: { color: tokens.nowLine, type: 'dotted', width: 1.5 },
+      lineStyle: { color: tokens.nowLine, type: 'dotted', width: +(1.5 * s).toFixed(1) },
       label: {
         show: true,
+        rotate: 0,
         formatter: '{b}',
         position: 'end',
+        align: nearShiftEnd ? 'right' : 'left',
         color: tokens.nowLabel,
-        fontSize: 11,
-        distance: 6,
+        fontSize: badgeFont,
+        fontWeight: 600,
+        distance: Math.round(8 * s),
+        offset: [nearShiftEnd ? -6 : 6, 0],
       },
     })
   }
 
-  // 3. 掉拍警示區間 markArea + 紅點 markPoint
+  // 3. 掉拍警示區間 markArea（z: 1）與紅點 markPoint（z: 12，接近班末自動翻向左側）
   const lagIntervals = detectTrajectoryLagIntervals(points, {
     ...(input.lagThresholdRatio !== undefined ? { lagThresholdRatio: input.lagThresholdRatio } : {}),
     ...(input.lagMinPieces !== undefined ? { lagMinPieces: input.lagMinPieces } : {}),
@@ -399,24 +451,42 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
     { xAxis: item.endTime },
   ])
 
-  const lagMarkPoints = lagIntervals.map((item) => ({
-    name: labels.lagAreaPrefix,
-    coord: [item.worstPoint.timestamp, item.worstPoint.actualCumulative ?? 0],
-    value: `-${item.maxLag} ${labels.unitSuffix}`,
-  }))
+  const lagMarkPoints = lagIntervals.map((item) => {
+    const nearShiftEnd = shift.shiftEndTime - item.worstPoint.timestamp < NEAR_SHIFT_END_MS
+    return {
+      name: labels.lagAreaPrefix,
+      coord: [item.worstPoint.timestamp, item.worstPoint.actualCumulative ?? 0],
+      value: `-${item.maxLag} ${labels.unitSuffix}`,
+      label: {
+        show: true,
+        rotate: 0,
+        position: nearShiftEnd ? ('left' as const) : ('right' as const),
+        distance: Math.round(10 * s),
+        color: tokens.lagLabel,
+        backgroundColor: tokens.tooltipBg,
+        borderColor: tokens.lagPoint,
+        borderWidth: 1,
+        borderRadius: 4,
+        padding: [Math.round(2 * s), Math.round(6 * s)],
+        fontSize: Math.round(11.5 * s),
+        fontWeight: 'bold' as const,
+        formatter: '{c}',
+      },
+    }
+  })
 
   const pointMap = new Map<number, TrajectoryPoint>(points.map((p) => [p.timestamp, p]))
 
   return {
     backgroundColor: 'transparent',
-    animationDuration: 300,
+    animationDuration: 260,
     color: [tokens.targetLine, tokens.projectionLine, tokens.actualLine],
     tooltip: {
       trigger: 'axis',
       backgroundColor: tokens.tooltipBg,
       borderColor: tokens.tooltipBorder,
       borderWidth: 1,
-      textStyle: { color: tokens.tooltipText, fontSize: 12 },
+      textStyle: { color: tokens.tooltipText, fontSize: Math.round(12 * s) },
       axisPointer: {
         type: 'line',
         lineStyle: { color: tokens.axisLine, type: 'dashed' },
@@ -429,21 +499,22 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
         if (ts === undefined) return ''
         const point = pointMap.get(ts) ?? findNearestPoint(points, ts)
         if (!point) return ''
-        return formatTrajectoryTooltip(point, labels, tokens, alerts)
+        return formatTrajectoryTooltip(point, labels, tokens, inShiftAlerts)
       },
     },
     legend: {
-      top: 4,
+      top: 2,
       right: 12,
-      textStyle: { color: tokens.textMuted, fontSize: 12 },
-      itemWidth: 18,
-      itemHeight: 8,
+      textStyle: { color: tokens.textMuted, fontSize: legendFont },
+      itemWidth: Math.round(20 * s),
+      itemHeight: Math.round(9 * s),
+      itemGap: Math.round(14 * s),
     },
     grid: {
-      top: 56,
-      left: 60,
-      right: 24,
-      bottom: 32,
+      top: Math.round(76 * s),
+      left: Math.round(62 * s),
+      right: Math.round(28 * s),
+      bottom: Math.round(34 * s),
     },
     xAxis: {
       type: 'time',
@@ -453,7 +524,7 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
       axisTick: { lineStyle: { color: tokens.axisLine } },
       axisLabel: {
         color: tokens.textMuted,
-        fontSize: 11,
+        fontSize: axisFont,
         formatter: (value: number) => formatLocalTime(value),
       },
       splitLine: {
@@ -465,28 +536,35 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
       type: 'value',
       name: labels.yAxisName,
       min: 0,
-      nameTextStyle: { color: tokens.textMuted, fontSize: 11, padding: [0, 0, 4, 0] },
-      axisLabel: { color: tokens.textMuted, fontSize: 11 },
+      nameTextStyle: {
+        color: tokens.textMuted,
+        fontSize: axisFont,
+        padding: [0, 0, Math.round(6 * s), 0],
+      },
+      axisLabel: { color: tokens.textMuted, fontSize: axisFont },
       splitLine: { lineStyle: { color: tokens.splitLine } },
     },
     series: [
       {
         name: labels.targetSeries,
         type: 'line',
+        z: 2,
         smooth: false,
         symbol: 'none',
-        lineStyle: { type: 'dashed', width: 2, color: tokens.targetLine },
+        lineStyle: { type: 'dashed', width: +(2 * s).toFixed(1), color: tokens.targetLine },
         itemStyle: { color: tokens.targetLine },
         data: targetData,
         markArea: {
           silent: true,
+          z: 1,
           itemStyle: { color: tokens.changeoverArea },
           label: {
+            rotate: 0,
             color: tokens.changeoverLabel,
-            fontSize: 10.5,
+            fontSize: badgeFont,
             fontWeight: 600,
-            position: 'top',
-            distance: 6,
+            position: 'insideBottom',
+            distance: Math.round(6 * s),
           },
           data: changeoverMarkAreas as NonNullable<LineSeriesOption['markArea']>['data'],
         },
@@ -494,26 +572,29 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
           symbol: ['none', 'none'],
           silent: true,
           animation: false,
+          z: 2,
           data: markLineData,
         },
       },
       {
         name: labels.projectionSeries,
         type: 'line',
+        z: 3,
         smooth: false,
         symbol: 'none',
-        lineStyle: { type: [4, 4], width: 1.5, color: tokens.projectionLine },
+        lineStyle: { type: [4, 4], width: +(1.5 * s).toFixed(1), color: tokens.projectionLine },
         itemStyle: { color: tokens.projectionLine },
         data: projectionData,
       },
       {
         name: labels.actualSeries,
         type: 'line',
+        z: 10,
         smooth: false,
         showSymbol: false,
         symbol: 'circle',
-        symbolSize: 6,
-        lineStyle: { type: 'solid', width: 3, color: tokens.actualLine },
+        symbolSize: Math.round(6 * s),
+        lineStyle: { type: 'solid', width: +(3 * s).toFixed(1), color: tokens.actualLine },
         itemStyle: { color: tokens.actualLine },
         areaStyle: {
           color: {
@@ -531,35 +612,26 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
         data: actualData,
         markArea: {
           silent: true,
+          z: 1,
           itemStyle: { color: tokens.lagArea },
           label: {
+            rotate: 0,
             color: tokens.lagLabel,
-            fontSize: 10.5,
+            fontSize: badgeFont,
             fontWeight: 600,
-            position: 'insideTop',
-            distance: 6,
+            position: 'insideBottom',
+            distance: Math.round(6 * s),
           },
           data: lagMarkAreas as NonNullable<LineSeriesOption['markArea']>['data'],
         },
         markPoint: {
+          z: 12,
           symbol: 'circle',
-          symbolSize: 10,
+          symbolSize: Math.round(11 * s),
           itemStyle: {
             color: tokens.lagPoint,
             borderColor: tokens.lagPointBorder,
-            borderWidth: 2,
-          },
-          label: {
-            show: true,
-            position: 'right',
-            distance: 8,
-            color: tokens.lagLabel,
-            backgroundColor: tokens.tooltipBg,
-            borderRadius: 4,
-            padding: [2, 5],
-            fontSize: 11,
-            fontWeight: 'bold',
-            formatter: '{c}',
+            borderWidth: Math.max(2, Math.round(2 * s)),
           },
           data: lagMarkPoints,
         },

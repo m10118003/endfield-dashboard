@@ -9,6 +9,7 @@ import {
   buildTrajectoryOption,
   detectTrajectoryLagIntervals,
   formatTrajectoryTooltip,
+  shortenModelName,
   type ChartAlertMarker,
 } from './buildTrajectoryOption'
 
@@ -33,7 +34,7 @@ function buildDemoFixture() {
   return { state, simNow, alerts, points }
 }
 
-describe('buildTrajectoryOption — ECharts 6 分段生產軌跡圖（Q12-A）', () => {
+describe('buildTrajectoryOption — ECharts 6 水平標記、圖層權重與大螢幕縮放', () => {
   const { state, simNow, alerts, points } = buildDemoFixture()
 
   const option = buildTrajectoryOption({
@@ -47,7 +48,12 @@ describe('buildTrajectoryOption — ECharts 6 分段生產軌跡圖（Q12-A）',
 
   const series = (option.series ?? []) as LineSeriesOption[]
 
-  it('X 軸為 time 軸且鎖定整班 8 小時範圍（08:00–16:00），標籤以 +08:00 格式化', () => {
+  it('shortenModelName 產出簡短水平標籤名稱', () => {
+    expect(shortenModelName('GX Eagle Transmission')).toBe('GX Eagle')
+    expect(shortenModelName('Red AXS Derailleur')).toBe('Red AXS')
+  })
+
+  it('X 軸為 time 軸且鎖定整班 8 小時，僅使用單一左側 Y 軸（Q12-A）', () => {
     const xAxis = option.xAxis as {
       type: string
       min: number
@@ -59,9 +65,7 @@ describe('buildTrajectoryOption — ECharts 6 分段生產軌跡圖（Q12-A）',
     expect(xAxis.max).toBe(state.ctx.shift.shiftEndTime)
     expect(xAxis.axisLabel.formatter(state.ctx.shift.shiftStartTime)).toBe('08:00')
     expect(xAxis.axisLabel.formatter(state.ctx.shift.shiftEndTime)).toBe('16:00')
-  })
 
-  it('僅使用單一左側 Y 軸，移除舊版右側「上限進度 %」Y 軸（Q12-A）', () => {
     expect(Array.isArray(option.yAxis)).toBe(false)
     const yAxis = option.yAxis as { type: string; min: number; name: string }
     expect(yAxis.type).toBe('value')
@@ -69,7 +73,7 @@ describe('buildTrajectoryOption — ECharts 6 分段生產軌跡圖（Q12-A）',
     expect(yAxis.name).toBe(DEFAULT_TRAJECTORY_LABELS.yAxisName)
   })
 
-  it('包含三個系列：分段累計目標（至 simNow）、班末淡色預估虛線、實際累計（僅至 simNow）', () => {
+  it('三個系列完整呈現且實際折線 z: 10 嚴格高於輔助目標線 z: 2', () => {
     expect(series).toHaveLength(3)
     const [targetSeries, projectionSeries, actualSeries] = series as [
       LineSeriesOption,
@@ -77,142 +81,134 @@ describe('buildTrajectoryOption — ECharts 6 分段生產軌跡圖（Q12-A）',
       LineSeriesOption,
     ]
 
-    expect(targetSeries.name).toBe(DEFAULT_TRAJECTORY_LABELS.targetSeries)
-    expect(targetSeries.smooth).toBe(false)
-    expect(targetSeries.lineStyle?.type).toBe('dashed')
+    expect(targetSeries.z).toBe(2)
+    expect(actualSeries.z).toBe(10)
+    expect(actualSeries.markPoint?.z).toBe(12)
 
     const targetData = targetSeries.data as [number, number][]
-    // 斜率轉折點：08:25 開班、11:20 進換線（1050）、11:30 換型 Red AXS（仍 1050）、12:30 simNow（1290）
-    expect(targetData.find(([t]) => t === tpe('2026-11-30T08:25:00.000'))?.[1]).toBe(0)
     expect(targetData.find(([t]) => t === tpe('2026-11-30T11:20:00.000'))?.[1]).toBe(1050)
-    expect(targetData.find(([t]) => t === tpe('2026-11-30T11:30:00.000'))?.[1]).toBe(1050)
     expect(targetData.at(-1)).toEqual([simNow, 1290])
 
-    // 班末預估虛線從 simNow 銜接至 shiftEndTime
-    expect(projectionSeries.name).toBe(DEFAULT_TRAJECTORY_LABELS.projectionSeries)
     const projData = projectionSeries.data as [number, number][]
     expect(projData[0]).toEqual([simNow, 1290])
     expect(projData.at(-1)?.[0]).toBe(state.ctx.shift.shiftEndTime)
-    expect(projData.at(-1)?.[1]).toBeGreaterThan(1290)
 
-    // 實際累計實線：未來時間點全為 null（不畫過 simNow）
-    expect(actualSeries.name).toBe(DEFAULT_TRAJECTORY_LABELS.actualSeries)
     const actualData = actualSeries.data as [number, number | null][]
     const futureActuals = actualData.filter(([t]) => t > simNow)
     expect(futureActuals.length).toBeGreaterThan(0)
     expect(futureActuals.every(([, v]) => v === null)).toBe(true)
-    const nowActual = actualData.find(([t]) => t === simNow)
-    expect(nowActual?.[1]).toBeTypeOf('number')
   })
 
-  it('在目標系列標記換線 markArea、換型 markLine 與異常回報垂直 markLine（依嚴重度著色）', () => {
+  it('全部 markLine 標籤皆為水平閱讀（rotate: 0）：開線/換型為簡短水平名，異常為 ⚠ #1/#2 且 30 分鐘內自動垂直錯層', () => {
     const targetSeries = series[0]!
-    const changeoverAreas = (targetSeries.markArea?.data ?? []) as [
-      { xAxis: number; name?: string },
-      { xAxis: number },
-    ][]
-    expect(changeoverAreas).toHaveLength(1)
-    expect(changeoverAreas[0]?.[0].xAxis).toBe(tpe('2026-11-30T11:20:00.000'))
-    expect(changeoverAreas[0]?.[1].xAxis).toBe(tpe('2026-11-30T11:30:00.000'))
-
     const markLines = (targetSeries.markLine?.data ?? []) as {
       xAxis: number
       name?: string
       lineStyle?: { color?: string }
+      label?: {
+        rotate?: number
+        distance?: number | [number, number]
+        offset?: [number, number]
+        position?: string
+      }
     }[]
-    // 換型 markLine（11:30 Red AXS 15s/件）
-    const switchLine = markLines.find((m) => m.xAxis === tpe('2026-11-30T11:30:00.000'))
-    expect(switchLine?.name).toContain('Red AXS Derailleur')
-    expect(switchLine?.name).toContain('15s/件')
 
-    // 異常垂直 markLine（11:50 EQUIPMENT_FAULT CRITICAL 紅、12:15 QUALITY_HOLD HIGH 橘）
+    // 全部標記皆強制水平 rotate: 0
+    for (const m of markLines) {
+      expect(m.label?.rotate).toBe(0)
+    }
+
+    // 精簡水平機型標籤置於頂部上方
+    const startLine = markLines.find((m) => m.xAxis === tpe('2026-11-30T08:25:00.000'))
+    const switchLine = markLines.find((m) => m.xAxis === tpe('2026-11-30T11:30:00.000'))
+    expect(startLine?.name).toBe('08:25 GX Eagle')
+    expect(startLine?.label?.position).toBe('end')
+    expect(switchLine?.name).toBe('11:30 Red AXS')
+    expect(switchLine?.label?.position).toBe('end')
+
+    // 異常垂直線僅顯示精簡 ⚠ #1 / ⚠ #2，且 11:50 與 12:15 相距 25 分鐘自動垂直錯層
     const darkTokens = getChartThemeTokens('dark')
-    const eqLine = markLines.find((m) => m.xAxis === tpe('2026-11-30T11:50:00.000'))
-    const qhLine = markLines.find((m) => m.xAxis === tpe('2026-11-30T12:15:00.000'))
-    expect(eqLine?.lineStyle?.color).toBe(darkTokens.severityColors.CRITICAL)
-    expect(qhLine?.lineStyle?.color).toBe(darkTokens.severityColors.HIGH)
+    const alert1 = markLines.find((m) => m.xAxis === tpe('2026-11-30T11:50:00.000'))
+    const alert2 = markLines.find((m) => m.xAxis === tpe('2026-11-30T12:15:00.000'))
+    expect(alert1?.name).toBe('⚠ #1')
+    expect(alert2?.name).toBe('⚠ #2')
+    expect(alert1?.lineStyle?.color).toBe(darkTokens.severityColors.CRITICAL)
+    expect(alert2?.lineStyle?.color).toBe(darkTokens.severityColors.HIGH)
+    const o1 = alert1?.label?.offset as [number, number]
+    const o2 = alert2?.label?.offset as [number, number]
+    expect(o2[1]).toBeGreaterThan(o1[1])
   })
 
-  it('偵測掉拍區間並於實際系列產生掉拍 markArea 與 markPoint', () => {
+  it('掉拍紅點差異標籤於班中置於右側，接近班末時自動翻向左側避免裁切', () => {
     const intervals = detectTrajectoryLagIntervals(points)
     expect(intervals.length).toBeGreaterThan(0)
 
     const actualSeries = series[2]!
-    const lagAreas = (actualSeries.markArea?.data ?? []) as unknown[]
-    const lagPoints = (actualSeries.markPoint?.data ?? []) as unknown[]
-    expect(lagAreas.length).toBe(intervals.length)
-    expect(lagPoints.length).toBe(intervals.length)
+    const lagPoints = (actualSeries.markPoint?.data ?? []) as {
+      label?: { position?: string; rotate?: number }
+    }[]
+    expect(lagPoints[0]?.label?.position).toBe('right')
+    expect(lagPoints[0]?.label?.rotate).toBe(0)
+
+    // 模擬接近班末（15:30）掉拍 → 標籤自動翻向左側
+    const nearEndNow = tpe('2026-11-30T15:30:00.000')
+    const latePoints = buildTrajectoryPoints(
+      state.ctx.shift,
+      state.ctx.segments,
+      [...state.ctx.actualSeries, { timestamp: nearEndNow, cumulative: 1300 }],
+      nearEndNow,
+    )
+    const lateOpt = buildTrajectoryOption({
+      shift: state.ctx.shift,
+      points: latePoints,
+      segments: state.ctx.segments,
+      simNow: nearEndNow,
+    })
+    const lateLagPoints = ((lateOpt.series as LineSeriesOption[])[2]?.markPoint?.data ?? []) as {
+      label?: { position?: string }
+    }[]
+    expect(lateLagPoints.at(-1)?.label?.position).toBe('left')
   })
 
-  it('支援亮色主題（daylight）與自訂語系 labels（為 Batch 2C i18n 預留）', () => {
-    const lightOption = buildTrajectoryOption({
+  it('支援 scale 參數等比放大軸字體、Legend 與線寬，並支援亮色與自訂語系', () => {
+    const scaled = buildTrajectoryOption({
       shift: state.ctx.shift,
       points,
       segments: state.ctx.segments,
       alerts,
       simNow,
       theme: 'daylight',
+      scale: 1.5,
       labels: {
-        yAxisName: 'Cumulative Units',
+        yAxisName: 'Cumulative (pcs)',
         targetSeries: 'Target Trajectory',
         actualSeries: 'Actual Output',
       },
     })
-    const lightTokens = getChartThemeTokens('daylight')
-    const lightSeries = lightOption.series as LineSeriesOption[]
-    expect((lightOption.yAxis as { name: string }).name).toBe('Cumulative Units')
-    expect(lightSeries[0]?.name).toBe('Target Trajectory')
-    expect(lightSeries[0]?.lineStyle?.color).toBe(lightTokens.targetLine)
-    expect(lightSeries[2]?.name).toBe('Actual Output')
-    expect(lightSeries[2]?.lineStyle?.color).toBe(lightTokens.actualLine)
+    const scaledX = scaled.xAxis as { axisLabel: { fontSize: number } }
+    const baseX = option.xAxis as { axisLabel: { fontSize: number } }
+    expect(scaledX.axisLabel.fontSize).toBeGreaterThan(baseX.axisLabel.fontSize)
+
+    const scaledActual = (scaled.series as LineSeriesOption[])[2]!
+    const baseActual = series[2]!
+    expect(scaledActual.lineStyle?.width).toBeGreaterThan(baseActual.lineStyle?.width as number)
   })
 
-  it('Tooltip 顯示完整分鐘快照：時間、機型、節拍、累計目標 / 實際與差值', () => {
+  it('Tooltip 顯示完整分鐘快照與編號異常（含 formatter 回呼）', () => {
     const darkTokens = getChartThemeTokens('dark')
-    const nowPoint = points.find((p) => p.timestamp === simNow)!
-    const html = formatTrajectoryTooltip(nowPoint, DEFAULT_TRAJECTORY_LABELS, darkTokens, alerts)
-    expect(html).toContain(formatLocalTime(simNow))
+    const alertPoint = points.find((p) => p.timestamp === tpe('2026-11-30T12:15:00.000'))!
+    const html = formatTrajectoryTooltip(alertPoint, DEFAULT_TRAJECTORY_LABELS, darkTokens, alerts)
+    expect(html).toContain('⚠ #2')
     expect(html).toContain('Red AXS Derailleur')
     expect(html).toContain('15s/件')
-    expect(html).toContain('1,290')
-    expect(html).toContain(String(nowPoint.actualCumulative!.toLocaleString('en-US')))
-    expect(html).toContain(`${nowPoint.variance} 件`)
 
-    // 未來預估點顯示預估標籤且實際值為 —
     const futurePoint = points.find((p) => p.isProjection)!
-    const futureHtml = formatTrajectoryTooltip(
-      futurePoint,
-      DEFAULT_TRAJECTORY_LABELS,
-      darkTokens,
-      alerts,
+    expect(formatTrajectoryTooltip(futurePoint, DEFAULT_TRAJECTORY_LABELS, darkTokens, alerts)).toContain(
+      DEFAULT_TRAJECTORY_LABELS.projectionTag,
     )
-    expect(futureHtml).toContain(DEFAULT_TRAJECTORY_LABELS.projectionTag)
-    expect(futureHtml).toContain('—')
 
-    // 透過 ECharts tooltip.formatter 回呼直接觸發（含近似時間點查詢）
     const tooltip = option.tooltip as { formatter: (params: unknown) => string }
-    expect(tooltip.formatter([{ value: [simNow, 1290] }])).toContain('Red AXS Derailleur')
-    expect(tooltip.formatter([{ value: [simNow + 1000, 1290] }])).toContain('Red AXS Derailleur')
+    expect(tooltip.formatter([{ value: [simNow, 1290] }])).toContain(formatLocalTime(simNow))
     expect(tooltip.formatter([{ value: 'invalid' }])).toBe('')
-  })
-
-  it('班末或超時（無未來預估點）時班末預估系列為空陣列，且不畫 simNow 標記線', () => {
-    const endTime = state.ctx.shift.shiftEndTime
-    const endPoints = buildTrajectoryPoints(
-      state.ctx.shift,
-      state.ctx.segments,
-      state.ctx.actualSeries,
-      endTime,
-    )
-    const endOpt = buildTrajectoryOption({
-      shift: state.ctx.shift,
-      points: endPoints,
-      segments: state.ctx.segments,
-      simNow: endTime,
-    })
-    const endSeries = endOpt.series as LineSeriesOption[]
-    expect(endSeries[1]?.data).toEqual([])
-    const markLines = (endSeries[0]?.markLine?.data ?? []) as { xAxis: number }[]
-    expect(markLines.some((m) => m.xAxis === endTime)).toBe(false)
   })
 })

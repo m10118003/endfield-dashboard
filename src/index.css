@@ -69,6 +69,7 @@
 /* Daylight High-Contrast（高對比亮色：柔和霧灰底 #F4F6F8 + 純白卡片 + 深炭黑字） */
 :root,
 [data-theme="daylight"] {
+  --ui-scale: 1;
   --background: oklch(0.968 0.005 240);
   --foreground: oklch(0.165 0.02 255);
   --card: oklch(1 0 0);
@@ -183,8 +184,22 @@
   }
   html {
     @apply font-sans;
+    font-size: calc(clamp(14px, 0.42vw + 8.5px, 19px) * var(--ui-scale, 1));
     scrollbar-color: var(--border) transparent;
     scrollbar-width: thin;
+  }
+  /* 全域按鈕與可互動元件手型回饋（Tailwind v4） */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="combobox"]:not(:disabled):not([data-disabled]),
+  a[href] {
+    cursor: pointer;
+  }
+  button:disabled,
+  [role="button"][aria-disabled="true"],
+  [role="combobox"]:disabled,
+  [role="combobox"][data-disabled] {
+    cursor: not-allowed;
   }
   ::selection {
     background-color: var(--andon-info-surface);
