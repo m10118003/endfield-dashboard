@@ -3,128 +3,184 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
-    --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
-    --color-sidebar-ring: var(--sidebar-ring);
-    --color-sidebar-border: var(--sidebar-border);
-    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-    --color-sidebar-accent: var(--sidebar-accent);
-    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-    --color-sidebar-primary: var(--sidebar-primary);
-    --color-sidebar-foreground: var(--sidebar-foreground);
-    --color-sidebar: var(--sidebar);
-    --color-chart-5: var(--chart-5);
-    --color-chart-4: var(--chart-4);
-    --color-chart-3: var(--chart-3);
-    --color-chart-2: var(--chart-2);
-    --color-chart-1: var(--chart-1);
-    --color-ring: var(--ring);
-    --color-input: var(--input);
-    --color-border: var(--border);
-    --color-destructive: var(--destructive);
-    --color-accent-foreground: var(--accent-foreground);
-    --color-accent: var(--accent);
-    --color-muted-foreground: var(--muted-foreground);
-    --color-muted: var(--muted);
-    --color-secondary-foreground: var(--secondary-foreground);
-    --color-secondary: var(--secondary);
-    --color-primary-foreground: var(--primary-foreground);
-    --color-primary: var(--primary);
-    --color-popover-foreground: var(--popover-foreground);
-    --color-popover: var(--popover);
-    --color-card-foreground: var(--card-foreground);
-    --color-card: var(--card);
-    --color-foreground: var(--foreground);
-    --color-background: var(--background);
-    --radius-sm: calc(var(--radius) * 0.6);
-    --radius-md: calc(var(--radius) * 0.8);
-    --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) * 1.4);
-    --radius-2xl: calc(var(--radius) * 1.8);
-    --radius-3xl: calc(var(--radius) * 2.2);
-    --radius-4xl: calc(var(--radius) * 2.6);
+  --font-heading: var(--font-sans);
+  --font-sans: 'Geist Variable', system-ui, -apple-system, sans-serif;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+
+  /* 安燈狀態燈語意色票（雙主題自動切換高對比） */
+  --color-andon-ok: var(--andon-ok);
+  --color-andon-ok-surface: var(--andon-ok-surface);
+  --color-andon-ok-border: var(--andon-ok-border);
+  --color-andon-warn: var(--andon-warn);
+  --color-andon-warn-surface: var(--andon-warn-surface);
+  --color-andon-warn-border: var(--andon-warn-border);
+  --color-andon-alert: var(--andon-alert);
+  --color-andon-alert-surface: var(--andon-alert-surface);
+  --color-andon-alert-border: var(--andon-alert-border);
+  --color-andon-info: var(--andon-info);
+  --color-andon-info-surface: var(--andon-info-surface);
+  --color-andon-info-border: var(--andon-info-border);
+  --color-andon-standby: var(--andon-standby);
+  --color-andon-standby-surface: var(--andon-standby-surface);
+  --color-andon-standby-border: var(--andon-standby-border);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-:root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+/* Daylight High-Contrast（高對比亮色：柔和霧灰底 #F4F6F8 + 純白卡片 + 深炭黑字） */
+:root,
+[data-theme="daylight"] {
+  --background: oklch(0.968 0.005 240);
+  --foreground: oklch(0.165 0.02 255);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.165 0.02 255);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.165 0.02 255);
+  --primary: oklch(0.24 0.03 255);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.935 0.008 245);
+  --secondary-foreground: oklch(0.20 0.025 255);
+  --muted: oklch(0.942 0.006 245);
+  --muted-foreground: oklch(0.45 0.02 255);
+  --accent: oklch(0.925 0.01 245);
+  --accent-foreground: oklch(0.165 0.02 255);
+  --destructive: oklch(0.54 0.22 20);
+  --border: oklch(0.865 0.01 248);
+  --input: oklch(0.84 0.012 248);
+  --ring: oklch(0.48 0.14 245);
+  --chart-1: oklch(0.58 0.16 235);
+  --chart-2: oklch(0.55 0.16 155);
+  --chart-3: oklch(0.62 0.17 65);
+  --chart-4: oklch(0.56 0.21 18);
+  --chart-5: oklch(0.52 0.18 275);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0.003 240);
+  --sidebar-foreground: oklch(0.165 0.02 255);
+  --sidebar-primary: oklch(0.24 0.03 255);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.935 0.008 245);
+  --sidebar-accent-foreground: oklch(0.165 0.02 255);
+  --sidebar-border: oklch(0.865 0.01 248);
+  --sidebar-ring: oklch(0.48 0.14 245);
+
+  /* Daylight 加深安燈狀態燈（emerald-600 / amber-600 / rose-600 / sky-600 / slate-600） */
+  --andon-ok: oklch(0.508 0.155 158);
+  --andon-ok-surface: oklch(0.945 0.04 158);
+  --andon-ok-border: oklch(0.75 0.11 158);
+  --andon-warn: oklch(0.555 0.163 62);
+  --andon-warn-surface: oklch(0.955 0.045 80);
+  --andon-warn-border: oklch(0.78 0.13 72);
+  --andon-alert: oklch(0.53 0.215 16);
+  --andon-alert-surface: oklch(0.95 0.04 16);
+  --andon-alert-border: oklch(0.74 0.14 16);
+  --andon-info: oklch(0.50 0.145 236);
+  --andon-info-surface: oklch(0.945 0.035 236);
+  --andon-info-border: oklch(0.76 0.10 236);
+  --andon-standby: oklch(0.44 0.022 255);
+  --andon-standby-surface: oklch(0.935 0.008 250);
+  --andon-standby-border: oklch(0.80 0.015 250);
 }
 
-.dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+/* Industrial Dark（戰情深色：深石墨底 #090D16 + 微框線卡片 + 高飽和狀態燈） */
+.dark,
+[data-theme="dark"] {
+  --background: oklch(0.155 0.02 258);
+  --foreground: oklch(0.965 0.006 240);
+  --card: oklch(0.205 0.022 256);
+  --card-foreground: oklch(0.965 0.006 240);
+  --popover: oklch(0.19 0.022 256);
+  --popover-foreground: oklch(0.965 0.006 240);
+  --primary: oklch(0.92 0.01 240);
+  --primary-foreground: oklch(0.17 0.022 258);
+  --secondary: oklch(0.265 0.022 256);
+  --secondary-foreground: oklch(0.95 0.008 240);
+  --muted: oklch(0.255 0.02 256);
+  --muted-foreground: oklch(0.72 0.018 250);
+  --accent: oklch(0.28 0.025 256);
+  --accent-foreground: oklch(0.965 0.006 240);
+  --destructive: oklch(0.64 0.22 18);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.68 0.15 235);
+  --chart-1: oklch(0.74 0.15 232);
+  --chart-2: oklch(0.72 0.17 158);
+  --chart-3: oklch(0.80 0.16 78);
+  --chart-4: oklch(0.67 0.22 16);
+  --chart-5: oklch(0.70 0.16 275);
+  --sidebar: oklch(0.185 0.022 256);
+  --sidebar-foreground: oklch(0.965 0.006 240);
+  --sidebar-primary: oklch(0.68 0.15 235);
+  --sidebar-primary-foreground: oklch(0.155 0.02 258);
+  --sidebar-accent: oklch(0.265 0.022 256);
+  --sidebar-accent-foreground: oklch(0.965 0.006 240);
+  --sidebar-border: oklch(1 0 0 / 12%);
+  --sidebar-ring: oklch(0.68 0.15 235);
+
+  /* Dark 高飽和狀態燈（emerald-400/500 / amber-400 / rose-500 / sky-400 / slate-300） */
+  --andon-ok: oklch(0.765 0.175 158);
+  --andon-ok-surface: oklch(0.765 0.175 158 / 15%);
+  --andon-ok-border: oklch(0.765 0.175 158 / 40%);
+  --andon-warn: oklch(0.828 0.165 80);
+  --andon-warn-surface: oklch(0.828 0.165 80 / 15%);
+  --andon-warn-border: oklch(0.828 0.165 80 / 45%);
+  --andon-alert: oklch(0.68 0.22 16);
+  --andon-alert-surface: oklch(0.68 0.22 16 / 20%);
+  --andon-alert-border: oklch(0.68 0.22 16 / 50%);
+  --andon-info: oklch(0.74 0.15 232);
+  --andon-info-surface: oklch(0.74 0.15 232 / 15%);
+  --andon-info-border: oklch(0.74 0.15 232 / 40%);
+  --andon-standby: oklch(0.75 0.018 255);
+  --andon-standby-surface: oklch(0.75 0.018 255 / 15%);
+  --andon-standby-border: oklch(0.75 0.018 255 / 35%);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    }
+  }
   body {
-    @apply bg-background text-foreground;
-    }
+    @apply bg-background text-foreground antialiased transition-colors duration-200;
+  }
   html {
     @apply font-sans;
-    }
+  }
 }
