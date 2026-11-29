@@ -22,6 +22,8 @@ export default defineConfig({
       include: [
         'src/domain/**',
         'src/charts/**',
+        'src/theme/**',
+        'src/i18n/index.ts',
         'src/services/**',
         'src/features/**/chart/**',
         'src/features/**/components/kpiMetrics.ts',

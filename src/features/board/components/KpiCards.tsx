@@ -1,4 +1,5 @@
 import { Activity, AlertTriangle, Clock, Cpu, Info, Layers, Repeat } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
@@ -11,66 +12,46 @@ export interface KpiCardsProps {
   shiftKey: string
 }
 
-const STATUS_LABELS: Readonly<Record<LineStatus, { text: string; badgeClass: string }>> = {
-  STANDBY: {
-    text: '待命中 STANDBY',
-    badgeClass: 'border-slate-500/40 bg-slate-500/15 text-slate-300',
-  },
-  RUNNING: {
-    text: '生產中 PRODUCTION',
-    badgeClass: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400',
-  },
-  CHANGEOVER: {
-    text: '換線整備 CHANGEOVER',
-    badgeClass: 'border-amber-400/40 bg-amber-400/15 text-amber-300',
-  },
-  ALERT: {
-    text: '異常停線 ALERT',
-    badgeClass: 'border-rose-500/50 bg-rose-500/20 text-rose-400',
-  },
-  SHIFT_ENDED: {
-    text: '本班已結算',
-    badgeClass: 'border-sky-500/40 bg-sky-500/15 text-sky-300',
-  },
+const STATUS_BADGE_CLASSES: Readonly<Record<LineStatus, string>> = {
+  STANDBY: 'border-andon-standby-border bg-andon-standby-surface text-andon-standby',
+  RUNNING: 'border-andon-ok-border bg-andon-ok-surface text-andon-ok',
+  CHANGEOVER: 'border-andon-warn-border bg-andon-warn-surface text-andon-warn',
+  ALERT: 'border-andon-alert-border bg-andon-alert-surface text-andon-alert',
+  SHIFT_ENDED: 'border-andon-info-border bg-andon-info-surface text-andon-info',
 }
 
 const LAMP_STYLES: Readonly<
-  Record<
-    AndonLampColor,
-    { label: string; dotClass: string; textClass: string; ringClass: string }
-  >
+  Record<AndonLampColor, { dotClass: string; textClass: string; ringClass: string }>
 > = {
   emerald: {
-    label: '正常達標',
-    dotClass: 'bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.7)]',
-    textClass: 'text-emerald-400',
-    ringClass: 'border-emerald-500/30',
+    dotClass: 'bg-andon-ok shadow-[0_0_10px_var(--andon-ok)]',
+    textClass: 'text-andon-ok',
+    ringClass: 'border-andon-ok-border',
   },
   amber: {
-    label: '落後 / 預警',
-    dotClass: 'bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.7)]',
-    textClass: 'text-amber-400',
-    ringClass: 'border-amber-400/40',
+    dotClass: 'bg-andon-warn shadow-[0_0_10px_var(--andon-warn)]',
+    textClass: 'text-andon-warn',
+    ringClass: 'border-andon-warn-border',
   },
   rose: {
-    label: '異常停線',
-    dotClass: 'bg-rose-500 animate-pulse shadow-[0_0_12px_rgba(244,63,94,0.85)]',
-    textClass: 'text-rose-400',
-    ringClass: 'border-rose-500/50',
+    dotClass: 'bg-andon-alert animate-pulse shadow-[0_0_12px_var(--andon-alert)]',
+    textClass: 'text-andon-alert',
+    ringClass: 'border-andon-alert-border',
   },
 }
 
 export function KpiCards({ metrics, shiftKey }: KpiCardsProps) {
-  const statusInfo = STATUS_LABELS[metrics.status]
+  const { t } = useTranslation()
+  const statusBadgeClass = STATUS_BADGE_CLASSES[metrics.status]
   const lampInfo = LAMP_STYLES[metrics.lamp]
 
   const varianceSign = metrics.variance > 0 ? '+' : ''
   const varianceColor =
     metrics.variance >= 0
-      ? 'text-emerald-400'
+      ? 'text-andon-ok'
       : metrics.lamp === 'rose'
-        ? 'text-rose-400'
-        : 'text-amber-400'
+        ? 'text-andon-alert'
+        : 'text-andon-warn'
 
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -78,43 +59,43 @@ export function KpiCards({ metrics, shiftKey }: KpiCardsProps) {
       <Card>
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between gap-2">
-            <CardDescription className="flex items-center gap-1.5">
-              <Layers className="size-3.5" />
-              <span>截至目前累計（實際 / 軌跡目標）</span>
+            <CardDescription className="flex min-w-0 items-center gap-1.5 truncate">
+              <Layers className="size-3.5 shrink-0" />
+              <span className="truncate">{t('kpi.actualTargetTitle')}</span>
             </CardDescription>
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  className="text-muted-foreground hover:text-foreground transition-colors"
-                  aria-label="分段軌跡目標說明"
+                  className="shrink-0 text-muted-foreground hover:text-foreground transition-colors"
+                  aria-label={t('kpi.actualTargetTooltipAria')}
                 >
                   <Info className="size-3.5" />
                 </button>
               </TooltipTrigger>
               <TooltipContent side="top" className="max-w-xs">
-                目標值由各生產區段依當下機型節拍分段累加，待命與換線整備期間不計增量。
+                {t('kpi.actualTargetTooltip')}
               </TooltipContent>
             </Tooltip>
           </div>
           <CardTitle className="flex items-baseline gap-2 text-3xl font-bold tracking-tight tabular-nums">
             <span>{metrics.actual.toLocaleString('en-US')}</span>
             <span className="text-base font-normal text-muted-foreground">
-              / {metrics.targetNow.toLocaleString('en-US')} 件
+              / {metrics.targetNow.toLocaleString('en-US')} {t('kpi.unit')}
             </span>
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-2.5">
           <Separator />
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">即時差值（實際 − 目標）</span>
-            <span className={`font-semibold tabular-nums ${varianceColor}`}>
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="truncate text-muted-foreground">{t('kpi.varianceLabel')}</span>
+            <span className={`shrink-0 font-semibold tabular-nums ${varianceColor}`}>
               {varianceSign}
-              {metrics.variance.toLocaleString('en-US')} 件
+              {metrics.variance.toLocaleString('en-US')} {t('kpi.unit')}
             </span>
           </div>
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>班別鍵值</span>
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>{t('kpi.shiftKeyLabel')}</span>
             <code className="font-mono text-foreground">{shiftKey}</code>
           </div>
         </CardContent>
@@ -124,35 +105,41 @@ export function KpiCards({ metrics, shiftKey }: KpiCardsProps) {
       <Card>
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between gap-2">
-            <CardDescription className="flex items-center gap-1.5">
-              <Cpu className="size-3.5" />
-              <span>目前生產機型與區段節拍</span>
+            <CardDescription className="flex min-w-0 items-center gap-1.5 truncate">
+              <Cpu className="size-3.5 shrink-0" />
+              <span className="truncate">{t('kpi.modelTitle')}</span>
             </CardDescription>
-            <Badge variant="outline" className={`text-[11px] ${statusInfo.badgeClass}`}>
-              {statusInfo.text}
+            <Badge
+              variant="outline"
+              className={`shrink-0 text-[11px] whitespace-nowrap ${statusBadgeClass}`}
+            >
+              {t(`status.${metrics.status}`)}
             </Badge>
           </div>
           <CardTitle className="truncate text-2xl font-bold tracking-tight">
-            {metrics.modelName ?? '待命（尚未開班）'}
+            {metrics.modelName ?? t('kpi.standbyPlaceholder')}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-2.5">
           <Separator />
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">當前區段節拍</span>
-            <span className="font-semibold tabular-nums">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-muted-foreground">{t('kpi.cycleLabel')}</span>
+            <span className="shrink-0 font-semibold tabular-nums">
               {metrics.cycleSeconds !== null && metrics.unitsPerHour !== null
-                ? `${metrics.cycleSeconds}s/件 · ${metrics.unitsPerHour} 件/h`
+                ? t('kpi.cycleValue', {
+                    seconds: metrics.cycleSeconds,
+                    perHour: metrics.unitsPerHour,
+                  })
                 : '—'}
             </span>
           </div>
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span className="flex items-center gap-1">
-              <Repeat className="size-3" />
-              本班已換型次數
+              <Repeat className="size-3 shrink-0" />
+              {t('kpi.changeoverCountLabel')}
             </span>
-            <span className="font-semibold text-foreground tabular-nums">
-              {metrics.changeoverCount} 次
+            <span className="shrink-0 font-semibold text-foreground tabular-nums">
+              {t('kpi.changeoverCountValue', { count: metrics.changeoverCount })}
             </span>
           </div>
         </CardContent>
@@ -162,16 +149,18 @@ export function KpiCards({ metrics, shiftKey }: KpiCardsProps) {
       <Card className={lampInfo.ringClass}>
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between gap-2">
-            <CardDescription className="flex items-center gap-1.5">
-              <Activity className="size-3.5" />
-              <span>即時達成率與安燈燈號</span>
+            <CardDescription className="flex min-w-0 items-center gap-1.5 truncate">
+              <Activity className="size-3.5 shrink-0" />
+              <span className="truncate">{t('kpi.achievementTitle')}</span>
             </CardDescription>
-            <div className="flex items-center gap-1.5 text-xs font-semibold">
+            <div className="flex shrink-0 items-center gap-1.5 text-xs font-semibold whitespace-nowrap">
               <span className={`inline-block size-2.5 rounded-full ${lampInfo.dotClass}`} />
-              <span className={lampInfo.textClass}>{lampInfo.label}</span>
+              <span className={lampInfo.textClass}>{t(`lamp.${metrics.lamp}`)}</span>
             </div>
           </div>
-          <CardTitle className={`text-3xl font-bold tracking-tight tabular-nums ${lampInfo.textClass}`}>
+          <CardTitle
+            className={`text-3xl font-bold tracking-tight tabular-nums ${lampInfo.textClass}`}
+          >
             {metrics.achievementRate === null
               ? '—'
               : `${(metrics.achievementRate * 100).toFixed(1)}%`}
@@ -179,21 +168,25 @@ export function KpiCards({ metrics, shiftKey }: KpiCardsProps) {
         </CardHeader>
         <CardContent className="space-y-2.5">
           <Separator />
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center justify-between gap-2 text-xs">
             <span className="flex items-center gap-1 text-muted-foreground">
-              <Clock className="size-3" />
-              本班累計停機
+              <Clock className="size-3 shrink-0" />
+              {t('kpi.downtimeLabel')}
             </span>
-            <span className="font-semibold tabular-nums">{formatDowntime(metrics.downtimeMs)}</span>
+            <span className="shrink-0 font-semibold tabular-nums">
+              {formatDowntime(metrics.downtimeMs)}
+            </span>
           </div>
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span className="flex items-center gap-1">
-              <AlertTriangle className="size-3" />
-              未解除異常
+              <AlertTriangle className="size-3 shrink-0" />
+              {t('kpi.activeAlertsLabel')}
             </span>
-            <span className="font-semibold text-foreground tabular-nums">
-              {metrics.activeAlertCount} 筆
-              {metrics.stoppingAlertCount > 0 ? `（含停線 ${metrics.stoppingAlertCount}）` : ''}
+            <span className="shrink-0 font-semibold text-foreground tabular-nums">
+              {t('kpi.activeAlertsValue', { count: metrics.activeAlertCount })}
+              {metrics.stoppingAlertCount > 0
+                ? t('kpi.stoppingAlertsSuffix', { count: metrics.stoppingAlertCount })
+                : ''}
             </span>
           </div>
         </CardContent>
