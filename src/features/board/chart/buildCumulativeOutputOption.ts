@@ -1,13 +1,7 @@
 import type { EChartsCoreOption } from 'echarts/core'
-import {
-  SHIFT_HOURS,
-  calcMaxCap,
-  calcUnitsPerHour,
-  clampCount,
-  formatLocalTime,
-  type CycleSeconds,
-  type ShiftInfo,
-} from '@/utils/shiftCalculator'
+import { calcMaxCap } from '@/domain/legacyCapacity'
+import { SHIFT_HOURS, formatLocalTime, type ShiftInfo } from '@/domain/shiftCalendar'
+import { calcUnitsPerHour, clampCount, type CycleSeconds } from '@/domain/trajectory'
 
 export interface HourlyCumulativePoint {
   /** 小時標籤，如 '08:00' ~ '16:00'（共 9 個時間點：0h..8h） */

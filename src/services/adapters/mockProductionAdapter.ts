@@ -10,13 +10,9 @@ import {
   type ProductionEvent,
   type Unsubscribe,
 } from '@/services/productionAdapter'
-import {
-  calcMaxCap,
-  calcTheoreticalOutput,
-  clampCount,
-  resolveShift,
-  type CycleSeconds,
-} from '@/utils/shiftCalculator'
+import { calcMaxCap, calcTheoreticalOutput } from '@/domain/legacyCapacity'
+import { resolveShift } from '@/domain/shiftCalendar'
+import { clampCount, type CycleSeconds } from '@/domain/trajectory'
 
 export interface MockProductionAdapterOptions {
   cycleSeconds?: CycleSeconds

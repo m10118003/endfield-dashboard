@@ -4,7 +4,8 @@
  * UI 與 store 只能依賴本檔的介面與 DTO；Mock 模擬器、未來的 WebSocket / REST 實作
  * 都放在 services/adapters/ 之下，彼此可替換。
  */
-import type { CycleSeconds, ShiftInfo } from '@/utils/shiftCalculator'
+import type { ShiftInfo } from '@/domain/shiftCalendar'
+import type { CycleSeconds } from '@/domain/trajectory'
 
 export type AndonType = 'QUALITY' | 'EQUIPMENT' | 'MATERIAL' | 'SAFETY'
 export type AndonAction = 'RAISE' | 'RESOLVE'

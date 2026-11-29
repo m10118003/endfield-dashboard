@@ -19,7 +19,7 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     coverage: {
       provider: 'v8',
-      include: ['src/utils/**', 'src/services/**', 'src/features/**/chart/**'],
+      include: ['src/domain/**', 'src/services/**', 'src/features/**/chart/**'],
       reporter: ['text', 'lcov'],
     },
   },

@@ -34,18 +34,15 @@ import {
 } from '@/features/board/chart/buildCumulativeOutputOption'
 import { MockProductionAdapter } from '@/services/adapters/mockProductionAdapter'
 import { AdapterNetworkError, type AndonReport } from '@/services/productionAdapter'
+import { calcMaxCap, calcTheoreticalOutput } from '@/domain/legacyCapacity'
+import { formatLocalTime, getNextShift, resolveShift } from '@/domain/shiftCalendar'
 import {
   CYCLE_OPTIONS,
   calcAchievementRate,
-  calcMaxCap,
-  calcTheoreticalOutput,
   calcUnitsPerHour,
   clampCount,
-  formatLocalTime,
-  getNextShift,
-  resolveShift,
   type CycleSeconds,
-} from '@/utils/shiftCalculator'
+} from '@/domain/trajectory'
 
 type ShiftScenarioKey = 'day' | 'pre-midnight' | 'post-midnight'
 
@@ -182,7 +179,7 @@ export function App() {
           <div>
             <div className="flex items-center gap-3">
               <h1 className="text-2xl font-bold tracking-tight">
-                IIoT 產線安燈戰情室（Andon Dashboard）
+                IIoT 產線安燈看板（Andon Dashboard）
               </h1>
               <Badge variant={isOnline ? 'default' : 'destructive'}>
                 {isOnline ? 'ONLINE' : `OFFLINE · 待送 ${outboxCount} 筆`}

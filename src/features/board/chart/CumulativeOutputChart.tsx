@@ -5,7 +5,7 @@ import {
   buildCumulativeOutputOption,
   type HourlyCumulativePoint,
 } from '@/features/board/chart/buildCumulativeOutputOption'
-import type { CycleSeconds } from '@/utils/shiftCalculator'
+import type { CycleSeconds } from '@/domain/trajectory'
 
 export interface CumulativeOutputChartProps {
   cycleSeconds: CycleSeconds

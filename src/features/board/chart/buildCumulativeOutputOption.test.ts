@@ -5,7 +5,9 @@ import {
   generateSampleHourlyPoints,
   type HourlyCumulativePoint,
 } from '@/features/board/chart/buildCumulativeOutputOption'
-import { calcMaxCap, calcUnitsPerHour, resolveShift, type CycleSeconds } from '@/utils/shiftCalculator'
+import { calcMaxCap } from '@/domain/legacyCapacity'
+import { resolveShift } from '@/domain/shiftCalendar'
+import { calcUnitsPerHour, type CycleSeconds } from '@/domain/trajectory'
 
 const tpe = (isoLocal: string): number => Date.parse(`${isoLocal}+08:00`)
 
