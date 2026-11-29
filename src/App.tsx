@@ -228,12 +228,13 @@ export function App() {
   return (
     <TooltipProvider>
       <div
+        data-layout-root={isBoard ? 'board' : 'operator'}
         className={
           isBoard
-            ? `flex h-dvh w-screen flex-col overflow-hidden bg-background text-foreground px-5 pt-3.5 sm:px-7 sm:pt-4 ${
-                showSimulator ? 'pb-16' : 'pb-4'
+            ? `flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground px-5 pt-3 sm:px-7 sm:pt-3.5 ${
+                showSimulator ? 'pb-16' : 'pb-3.5'
               }`
-            : 'min-h-screen bg-background text-foreground px-4 pt-4 pb-28 sm:px-6 sm:pt-5'
+            : 'flex min-h-dvh w-full flex-col bg-background text-foreground px-4 pt-3 pb-20 sm:px-6 lg:h-dvh lg:overflow-y-auto lg:pt-3.5 lg:pb-[4.75rem]'
         }
       >
         <Toaster position="top-right" richColors />
@@ -241,14 +242,14 @@ export function App() {
         <div
           className={
             isBoard
-              ? 'flex min-h-0 flex-1 flex-col gap-3'
-              : 'mx-auto max-w-[1680px] space-y-4'
+              ? 'flex min-h-0 flex-1 flex-col gap-2.5'
+              : 'mx-auto flex w-full max-w-[1680px] flex-1 flex-col gap-3 lg:min-h-0'
           }
         >
           {/* 頂部標題與跨模式控制列 */}
           <header
             className={`shrink-0 border-b border-border ${
-              isBoard ? 'pb-2.5' : 'space-y-2.5 pb-3.5'
+              isBoard ? 'pb-2' : 'space-y-2 pb-2.5'
             }`}
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -384,17 +385,13 @@ export function App() {
             <KpiCards metrics={kpi} shiftKey={shift.shiftKey} />
           </div>
 
-          {/* ECharts 6 分段生產軌跡圖（#/board 滿版撐開，#/operator 依視窗高度自適應） */}
-          <Card className={isBoard ? 'flex min-h-0 flex-1 flex-col' : undefined}>
-            <CardHeader className={isBoard ? 'shrink-0 pb-2' : 'pb-2'}>
+          {/* ECharts 6 分段生產軌跡圖（桌機與大螢幕皆動態吃滿剩餘高度，150% TV 仍保底 min-h-[260px]） */}
+          <Card size="sm" className="flex flex-1 flex-col lg:min-h-0">
+            <CardHeader className="shrink-0 pb-0">
               <CardTitle>{t('chart.title')}</CardTitle>
               <CardDescription>{t('chart.description')}</CardDescription>
             </CardHeader>
-            <CardContent
-              className={
-                isBoard ? 'flex min-h-0 flex-1 flex-col pt-0' : 'flex flex-col pt-0'
-              }
-            >
+            <CardContent className="flex min-h-0 flex-1 flex-col pt-0">
               <ProductionTrajectoryChart
                 shift={shift}
                 points={trajectoryPoints}
@@ -406,8 +403,8 @@ export function App() {
                 localeKey={i18n.language}
                 className={
                   isBoard
-                    ? 'min-h-0 flex-1 w-full'
-                    : 'h-[44vh] min-h-[380px] w-full'
+                    ? 'min-h-[260px] flex-1 w-full'
+                    : 'h-[340px] w-full flex-1 lg:h-auto lg:min-h-[260px]'
                 }
               />
               <div className="shrink-0">

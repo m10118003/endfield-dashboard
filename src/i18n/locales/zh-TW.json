@@ -87,6 +87,7 @@
     "tooltipVariance": "即時差值",
     "tooltipModel": "生產機型",
     "tooltipCycle": "區段節拍",
+    "tooltipChangeoverWindow": "換線時段",
     "tooltipAlerts": "異常事件",
     "timelineTitle": "本班事件軸：",
     "timelineActive": "未解除",
@@ -127,6 +128,7 @@
     "resolveButton": "解除異常",
     "outboxSectionTitle": "離線佇列（待送 {{pending}} · 失敗 {{failed}}）",
     "retryFailedButton": "手動重送失敗項目",
+    "bannerNormalTitle": "產線運行正常 · 無未解除異常",
     "bannerStoppedTitle": "產線異常停線中（{{count}} 筆未解除）",
     "bannerWarningTitle": "產線異常預警中（{{count}} 筆未解除）"
   },

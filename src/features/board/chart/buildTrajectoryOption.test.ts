@@ -9,6 +9,7 @@ import {
   buildTrajectoryOption,
   detectTrajectoryLagIntervals,
   formatTrajectoryTooltip,
+  planModelSwitchLabels,
   shortenModelName,
   type ChartAlertMarker,
 } from './buildTrajectoryOption'
@@ -73,9 +74,10 @@ describe('buildTrajectoryOption — ECharts 6 水平標記、圖層權重與大�
     expect(yAxis.name).toBe(DEFAULT_TRAJECTORY_LABELS.yAxisName)
   })
 
-  it('三個系列完整呈現且實際折線 z: 10 嚴格高於輔助目標線 z: 2', () => {
-    expect(series).toHaveLength(3)
-    const [targetSeries, projectionSeries, actualSeries] = series as [
+  it('四個系列完整呈現（含換線整備圖例色塊）且實際折線 z: 10 嚴格高於輔助目標線 z: 2', () => {
+    expect(series).toHaveLength(4)
+    const [targetSeries, projectionSeries, actualSeries, changeoverSeries] = series as [
+      LineSeriesOption,
       LineSeriesOption,
       LineSeriesOption,
       LineSeriesOption,
@@ -84,6 +86,21 @@ describe('buildTrajectoryOption — ECharts 6 水平標記、圖層權重與大�
     expect(targetSeries.z).toBe(2)
     expect(actualSeries.z).toBe(10)
     expect(actualSeries.markPoint?.z).toBe(12)
+    expect(changeoverSeries.name).toBe(DEFAULT_TRAJECTORY_LABELS.changeoverArea)
+
+    const legend = option.legend as { data?: Array<{ name?: string; icon?: string }> }
+    const changeoverLegend = legend.data?.find(
+      (item) => item.name === DEFAULT_TRAJECTORY_LABELS.changeoverArea,
+    )
+    expect(changeoverLegend?.icon).toBe('roundRect')
+
+    // Demo 換線區段僅 10 分鐘 (< 30m) → markArea 不顯示文字
+    const areas = (changeoverSeries.markArea?.data ?? []) as Array<
+      [{ name?: string; label?: { show?: boolean } }, { xAxis: number }]
+    >
+    expect(areas).toHaveLength(1)
+    expect(areas[0]?.[0]?.label?.show).toBe(false)
+    expect(areas[0]?.[0]?.name).toBe('')
 
     const targetData = targetSeries.data as [number, number][]
     expect(targetData.find(([t]) => t === tpe('2026-11-30T11:20:00.000'))?.[1]).toBe(1050)
@@ -97,6 +114,96 @@ describe('buildTrajectoryOption — ECharts 6 水平標記、圖層權重與大�
     const futureActuals = actualData.filter(([t]) => t > simNow)
     expect(futureActuals.length).toBeGreaterThan(0)
     expect(futureActuals.every(([, v]) => v === null)).toBe(true)
+  })
+
+  it('換線整備 markArea 僅於持續 ≥ 30 分鐘顯示文字，短於 30 分鐘隱藏文字但 Tooltip 顯示完整時段', () => {
+    const longSegments = [
+      ...state.ctx.segments.slice(0, 2),
+      {
+        id: 'seg-long-co',
+        kind: 'CHANGEOVER' as const,
+        startTime: tpe('2026-11-30T11:20:00.000'),
+        endTime: tpe('2026-11-30T11:55:00.000'), // 35m >= 30m
+      },
+      {
+        id: 'seg-after-long',
+        kind: 'PRODUCTION' as const,
+        startTime: tpe('2026-11-30T11:55:00.000'),
+        endTime: null,
+        modelId: 'RED-AXS-RD',
+        modelName: 'Red AXS Derailleur',
+        cycleSeconds: 15 as const,
+      },
+    ]
+    const longOpt = buildTrajectoryOption({
+      shift: state.ctx.shift,
+      points,
+      segments: longSegments,
+      simNow,
+    })
+    const changeoverSeries = (longOpt.series as LineSeriesOption[])[3]!
+    const areas = (changeoverSeries.markArea?.data ?? []) as Array<
+      [{ name?: string; label?: { show?: boolean } }, { xAxis: number }]
+    >
+    expect(areas[0]?.[0]?.label?.show).toBe(true)
+    expect(areas[0]?.[0]?.name).toBe(DEFAULT_TRAJECTORY_LABELS.changeoverArea)
+
+    // 短換線（10m）的 Tooltip 仍顯示完整換線時段
+    const darkTokens = getChartThemeTokens('dark')
+    const coPoint = points.find((p) => p.segmentKind === 'CHANGEOVER')!
+    expect(coPoint).toBeDefined()
+    const html = formatTrajectoryTooltip(
+      coPoint,
+      DEFAULT_TRAJECTORY_LABELS,
+      darkTokens,
+      alerts,
+      state.ctx.segments,
+      simNow,
+    )
+    expect(html).toContain('11:20–11:30 (10m)')
+  })
+
+  it('密集換型防碰撞（Greedy Anti-Overlap）：優先保留首段開線與最新一筆換型，雙層 < 55 分鐘碰撞自動降級為純虛線', () => {
+    const denseTimes = [
+      '08:25',
+      '11:30',
+      '12:30',
+      '12:45',
+      '13:00',
+      '13:15',
+      '13:30',
+    ]
+    const denseSegments = denseTimes.map((hhmm, idx) => ({
+      id: `seg-p-${idx}`,
+      kind: 'PRODUCTION' as const,
+      startTime: tpe(`2026-11-30T${hhmm}:00.000`),
+      endTime: idx < denseTimes.length - 1 ? tpe(`2026-11-30T${denseTimes[idx + 1]}:00.000`) : null,
+      modelId: `M-${idx}`,
+      modelName: `Model ${idx} Pro`,
+      cycleSeconds: 15 as const,
+    }))
+    const denseSimNow = tpe('2026-11-30T13:45:00.000')
+    const planned = planModelSwitchLabels(denseSegments, state.ctx.shift, denseSimNow, 1)
+
+    expect(planned).toHaveLength(denseTimes.length)
+    // 首段開線與最新一筆換型必保留完整膠囊標籤
+    expect(planned[0]?.showLabel).toBe(true)
+    expect(planned.at(-1)?.showLabel).toBe(true)
+    // 密集區段（12:30/12:45/13:00/13:15）至少有部分自動降級為純虛線（showLabel: false）
+    const hiddenCount = planned.filter((p) => !p.showLabel).length
+    expect(hiddenCount).toBeGreaterThanOrEqual(2)
+
+    // 同一層內任何兩筆顯示中的膠囊標籤至少相距 >= 55 分鐘
+    for (const tier of [0, 1] as const) {
+      const sameTier = planned
+        .filter((p) => p.showLabel && p.tier === tier)
+        .toSorted((a, b) => a.segment.startTime - b.segment.startTime)
+      for (let i = 1; i < sameTier.length; i++) {
+        expect(sameTier[i]!.segment.startTime - sameTier[i - 1]!.segment.startTime).toBeGreaterThanOrEqual(
+          55 * 60_000,
+        )
+      }
+    }
   })
 
   it('全部 markLine 標籤皆為水平閱讀（rotate: 0）：開線/換型為簡短水平名，異常為 ⚠ #1/#2 且 30 分鐘內自動垂直錯層', () => {

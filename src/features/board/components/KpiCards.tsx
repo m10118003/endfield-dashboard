@@ -54,10 +54,10 @@ export function KpiCards({ metrics, shiftKey }: KpiCardsProps) {
         : 'text-andon-warn'
 
   return (
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
       {/* KPI 1：截至目前累計（實際 / 軌跡目標） */}
-      <Card>
-        <CardHeader className="pb-2">
+      <Card size="sm">
+        <CardHeader className="pb-0">
           <div className="flex items-center justify-between gap-2">
             <CardDescription className="flex min-w-0 items-center gap-1.5 truncate">
               <Layers className="size-3.5 shrink-0" />
@@ -78,14 +78,14 @@ export function KpiCards({ metrics, shiftKey }: KpiCardsProps) {
               </TooltipContent>
             </Tooltip>
           </div>
-          <CardTitle className="flex items-baseline gap-2 text-3xl font-bold tracking-tight tabular-nums">
+          <CardTitle className="flex items-baseline gap-2 text-2xl font-bold tracking-tight tabular-nums xl:text-3xl">
             <span>{metrics.actual.toLocaleString('en-US')}</span>
-            <span className="text-base font-normal text-muted-foreground">
+            <span className="text-sm font-normal text-muted-foreground xl:text-base">
               / {metrics.targetNow.toLocaleString('en-US')} {t('kpi.unit')}
             </span>
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-2.5">
+        <CardContent className="space-y-1.5">
           <Separator />
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="truncate text-muted-foreground">{t('kpi.varianceLabel')}</span>
@@ -102,8 +102,8 @@ export function KpiCards({ metrics, shiftKey }: KpiCardsProps) {
       </Card>
 
       {/* KPI 2：目前生產機型與區段節拍 */}
-      <Card>
-        <CardHeader className="pb-2">
+      <Card size="sm">
+        <CardHeader className="pb-0">
           <div className="flex items-center justify-between gap-2">
             <CardDescription className="flex min-w-0 items-center gap-1.5 truncate">
               <Cpu className="size-3.5 shrink-0" />
@@ -116,11 +116,11 @@ export function KpiCards({ metrics, shiftKey }: KpiCardsProps) {
               {t(`status.${metrics.status}`)}
             </Badge>
           </div>
-          <CardTitle className="truncate text-2xl font-bold tracking-tight">
+          <CardTitle className="truncate text-xl font-bold tracking-tight xl:text-2xl">
             {metrics.modelName ?? t('kpi.standbyPlaceholder')}
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-2.5">
+        <CardContent className="space-y-1.5">
           <Separator />
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="text-muted-foreground">{t('kpi.cycleLabel')}</span>
@@ -146,8 +146,8 @@ export function KpiCards({ metrics, shiftKey }: KpiCardsProps) {
       </Card>
 
       {/* KPI 3：即時達成率與安燈燈號 */}
-      <Card className={lampInfo.ringClass}>
-        <CardHeader className="pb-2">
+      <Card size="sm" className={lampInfo.ringClass}>
+        <CardHeader className="pb-0">
           <div className="flex items-center justify-between gap-2">
             <CardDescription className="flex min-w-0 items-center gap-1.5 truncate">
               <Activity className="size-3.5 shrink-0" />
@@ -159,14 +159,14 @@ export function KpiCards({ metrics, shiftKey }: KpiCardsProps) {
             </div>
           </div>
           <CardTitle
-            className={`text-3xl font-bold tracking-tight tabular-nums ${lampInfo.textClass}`}
+            className={`text-2xl font-bold tracking-tight tabular-nums xl:text-3xl ${lampInfo.textClass}`}
           >
             {metrics.achievementRate === null
               ? '—'
               : `${(metrics.achievementRate * 100).toFixed(1)}%`}
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-2.5">
+        <CardContent className="space-y-1.5">
           <Separator />
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="flex items-center gap-1 text-muted-foreground">

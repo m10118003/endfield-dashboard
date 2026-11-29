@@ -69,6 +69,8 @@ describe('App — 雙模式路由（#/operator vs #/board）、FAB 6 大異常�
 
     await waitFor(() => {
       expect(screen.getByText('目前無未解除異常，產線運行正常。')).toBeInTheDocument()
+      // 常駐異常狀態橫幅就地切換為正常狀態列（Zero Layout Shift）
+      expect(screen.getByRole('status')).toHaveTextContent('產線運行正常 · 無未解除異常')
     })
   })
 

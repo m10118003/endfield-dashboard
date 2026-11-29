@@ -43,6 +43,7 @@ export interface TrajectoryChartLabels {
   tooltipVariance: string
   tooltipModel: string
   tooltipCycle: string
+  tooltipChangeoverWindow: string
   tooltipAlerts: string
   segmentKinds: Readonly<Record<SegmentKind, string>>
   issueLabels: Readonly<Record<AndonIssueCode, string>>
@@ -67,6 +68,7 @@ export const DEFAULT_TRAJECTORY_LABELS: TrajectoryChartLabels = {
   tooltipVariance: '即時差值',
   tooltipModel: '生產機型',
   tooltipCycle: '區段節拍',
+  tooltipChangeoverWindow: '換線時段',
   tooltipAlerts: '異常事件',
   segmentKinds: {
     STANDBY: '待命中',
@@ -107,8 +109,128 @@ export interface TrajectoryLagInterval {
 }
 
 const ALERT_STAGGER_WINDOW_MS = 30 * 60_000
-const SWITCH_STAGGER_WINDOW_MS = 60 * 60_000
+const SWITCH_COLLISION_GAP_MS = 55 * 60_000
+const NOW_MARKER_WIDTH_MS = 45 * 60_000
+const CHANGEOVER_LABEL_MIN_DURATION_MS = 30 * 60_000
 const NEAR_SHIFT_END_MS = 60 * 60_000
+
+export interface PlannedSwitchLabel {
+  segment: ProductionSegment
+  showLabel: boolean
+  tier: 0 | 1
+  align: 'left' | 'center' | 'right'
+}
+
+interface PlacedLabelSpan {
+  startTime: number
+  left: number
+  right: number
+  isNow?: boolean
+}
+
+function computeLabelSpan(
+  startTime: number,
+  align: 'left' | 'center' | 'right',
+  widthMs: number,
+): PlacedLabelSpan {
+  const left =
+    align === 'left'
+      ? startTime
+      : align === 'right'
+        ? startTime - widthMs
+        : startTime - widthMs / 2
+  return { startTime, left, right: left + widthMs }
+}
+
+function collidesWithTier(
+  candidate: PlacedLabelSpan,
+  tierSpans: readonly PlacedLabelSpan[],
+  minGapMs: number,
+): boolean {
+  for (const existing of tierSpans) {
+    if (candidate.left < existing.right && existing.left < candidate.right) {
+      return true
+    }
+    if (!existing.isNow && Math.abs(candidate.startTime - existing.startTime) < minGapMs) {
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * 空間間距防碰撞演算法（Greedy Anti-Overlap）：
+ * - 優先保證「首段開線」與「最新一筆換型」保留完整膠囊標籤；
+ * - 兩層錯位（Tier 0 / Tier 1）下，中間區段若與同層已放置標籤或 `目前` 標記相距 < 55 分鐘（依縮放倍率調整）或水平外框重疊，
+ *   自動降級為純虛線（`showLabel: false`），完整換型紀錄由底部事件軸與 Tooltip 呈現。
+ */
+export function planModelSwitchLabels(
+  segments: readonly ProductionSegment[],
+  shift: Pick<ShiftInfo, 'shiftStartTime' | 'shiftEndTime'>,
+  simNow: number,
+  scale = 1,
+): PlannedSwitchLabel[] {
+  const prodSegments = segments.filter(
+    (seg) => seg.kind === 'PRODUCTION' && Boolean(seg.modelName) && Boolean(seg.cycleSeconds),
+  )
+  if (prodSegments.length === 0) return []
+
+  const effectiveScale = Math.max(1, scale)
+  const minGapMs = Math.round(SWITCH_COLLISION_GAP_MS * effectiveScale)
+  const nowWidthMs = Math.round(NOW_MARKER_WIDTH_MS * effectiveScale)
+
+  const tierSpans: [PlacedLabelSpan[], PlacedLabelSpan[]] = [[], []]
+
+  // 預先在 Tier 0 保留「目前 HH:mm」文字佔用區間，防止最新換型與目前時間重疊
+  if (simNow > shift.shiftStartTime && simNow < shift.shiftEndTime) {
+    const nearShiftEnd = shift.shiftEndTime - simNow < NEAR_SHIFT_END_MS
+    const nowAlign = nearShiftEnd ? 'right' : 'left'
+    tierSpans[0].push({ ...computeLabelSpan(simNow, nowAlign, nowWidthMs), isNow: true })
+  }
+
+  const aligns = prodSegments.map((seg): 'left' | 'center' | 'right' => {
+    const nearLeft = seg.startTime - shift.shiftStartTime < 45 * 60_000
+    const nearRight = shift.shiftEndTime - seg.startTime < 60 * 60_000
+    const hasSoonNow = simNow > seg.startTime && simNow - seg.startTime < 75 * 60_000
+    return nearLeft ? 'left' : nearRight || hasSoonNow ? 'right' : 'center'
+  })
+
+  const planned: Array<PlannedSwitchLabel | undefined> = new Array(prodSegments.length)
+
+  const commitPriority = (index: number) => {
+    const seg = prodSegments[index]!
+    const align = aligns[index]!
+    const span = computeLabelSpan(seg.startTime, align, minGapMs)
+    const tier: 0 | 1 = !collidesWithTier(span, tierSpans[0], minGapMs) ? 0 : 1
+    tierSpans[tier].push(span)
+    planned[index] = { segment: seg, showLabel: true, tier, align }
+  }
+
+  // 優先保留首段開線與最新一筆換型
+  commitPriority(0)
+  if (prodSegments.length > 1) {
+    commitPriority(prodSegments.length - 1)
+  }
+
+  // 中間區段依序貪婪配置至 Tier 0 或 Tier 1；雙層皆碰撞則降級為純虛線
+  for (let i = 1; i < prodSegments.length - 1; i++) {
+    const seg = prodSegments[i]!
+    const align = aligns[i]!
+    const span = computeLabelSpan(seg.startTime, align, minGapMs)
+
+    if (!collidesWithTier(span, tierSpans[0], minGapMs)) {
+      tierSpans[0].push(span)
+      planned[i] = { segment: seg, showLabel: true, tier: 0, align }
+    } else if (!collidesWithTier(span, tierSpans[1], minGapMs)) {
+      tierSpans[1].push(span)
+      planned[i] = { segment: seg, showLabel: true, tier: 1, align }
+    } else {
+      planned[i] = { segment: seg, showLabel: false, tier: 0, align }
+    }
+  }
+
+  return planned as PlannedSwitchLabel[]
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -190,6 +312,8 @@ export function formatTrajectoryTooltip(
   labels: TrajectoryChartLabels,
   tokens: ChartThemeTokens,
   alerts: readonly ChartAlertMarker[] = [],
+  segments: readonly ProductionSegment[] = [],
+  simNow?: number,
 ): string {
   const timeStr = formatLocalTime(point.timestamp)
   const stateBadge = point.isProjection
@@ -201,6 +325,25 @@ export function formatTrajectoryTooltip(
     point.cycleSeconds !== null
       ? `${point.cycleSeconds}${labels.cycleUnit} · ${calcUnitsPerHour(point.cycleSeconds as CycleSeconds)} ${labels.perHourUnit}`
       : '—'
+
+  // 若游標位於換線整備區段，於 Tooltip 補充顯示完整換線起迄與時長（短於 30 分鐘畫布隱藏文字時仍可完整檢視）
+  let changeoverRowHtml = ''
+  if (point.segmentKind === 'CHANGEOVER') {
+    const seg = segments.find(
+      (s) =>
+        s.kind === 'CHANGEOVER' &&
+        point.timestamp >= s.startTime &&
+        (s.endTime === null ? point.timestamp <= (simNow ?? point.timestamp) : point.timestamp <= s.endTime),
+    )
+    if (seg) {
+      const endTs = seg.endTime ?? simNow ?? point.timestamp
+      const mins = Math.max(1, Math.round((endTs - seg.startTime) / 60_000))
+      const windowText = `${formatLocalTime(seg.startTime)}–${formatLocalTime(endTs)} (${mins}m)`
+      changeoverRowHtml =
+        `<span style="color:${tokens.changeoverLabel};">${escapeHtml(labels.tooltipChangeoverWindow)}</span>` +
+        `<span style="text-align:right;font-weight:600;color:${tokens.changeoverLabel};">${escapeHtml(windowText)}</span>`
+    }
+  }
 
   const actualStr =
     point.actualCumulative === null
@@ -249,6 +392,7 @@ export function formatTrajectoryTooltip(
     `<span style="text-align:right;font-weight:500;">${modelStr}</span>`,
     `<span style="color:${tokens.textMuted};">${escapeHtml(labels.tooltipCycle)}</span>`,
     `<span style="text-align:right;">${escapeHtml(cycleStr)}</span>`,
+    changeoverRowHtml,
     `<span style="color:${tokens.targetLine};">${escapeHtml(labels.tooltipTarget)}</span>`,
     `<span style="text-align:right;font-weight:600;">${formatNum(point.targetCumulative)} ${escapeHtml(labels.unitSuffix)}</span>`,
     `<span style="color:${tokens.actualLine};">${escapeHtml(labels.tooltipActual)}</span>`,
@@ -327,58 +471,63 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
   const badgeFont = Math.round(11 * s)
   const legendFont = Math.round(12 * s)
 
-  // 1. 換線整備區間 markArea（水平標籤置於底部避免與頂端機型／異常徽章碰撞）
+  // 1. 換線整備區間 markArea：僅持續時間 ≥ 30 分鐘才在區塊內顯示文字，短區段隱藏文字並由圖例色塊＋Tooltip 呈現
   const changeoverMarkAreas = segments
     .filter((seg) => seg.kind === 'CHANGEOVER')
     .map((seg) => {
       const end = Math.min(seg.endTime ?? simNow, shift.shiftEndTime)
+      const durationMs = Math.max(0, end - seg.startTime)
+      const showLabel = durationMs >= CHANGEOVER_LABEL_MIN_DURATION_MS
       return [
-        { name: labels.changeoverArea, xAxis: seg.startTime },
+        {
+          name: showLabel ? labels.changeoverArea : '',
+          xAxis: seg.startTime,
+          label: { show: showLabel },
+        },
         { xAxis: end },
       ]
     })
 
-  // 2. 水平開線／換型標記 + 精簡水平異常徽章（30 分鐘內自動垂直錯層） + simNow 標記
+  // 2. 水平開線／換型標記（Greedy Anti-Overlap 雙層防碰撞）+ 精簡水平異常徽章（30 分鐘內自動垂直錯層）+ simNow 標記
   type MarkLineEntry = NonNullable<NonNullable<LineSeriesOption['markLine']>['data']>[number]
   const markLineData: MarkLineEntry[] = []
 
-  let lastSwitchAt = Number.NEGATIVE_INFINITY
-  let switchTier = 0
-  for (const seg of segments) {
-    if (seg.kind !== 'PRODUCTION' || !seg.modelName || !seg.cycleSeconds) continue
-    if (seg.startTime - lastSwitchAt <= SWITCH_STAGGER_WINDOW_MS) {
-      switchTier = (switchTier + 1) % 2
-    } else {
-      switchTier = 0
-    }
-    lastSwitchAt = seg.startTime
-
+  const plannedSwitches = planModelSwitchLabels(segments, shift, simNow, s)
+  for (const item of plannedSwitches) {
+    const { segment: seg, showLabel, tier, align } = item
     const time = formatLocalTime(seg.startTime)
-    const shortName = shortenModelName(seg.modelName)
-    const nearLeft = seg.startTime - shift.shiftStartTime < 45 * 60_000
-    const nearRight = shift.shiftEndTime - seg.startTime < 60 * 60_000
-    const hasSoonNow = simNow > seg.startTime && simNow - seg.startTime < 75 * 60_000
+    const shortName = shortenModelName(seg.modelName ?? '')
 
     markLineData.push({
       name: `${time} ${shortName}`,
       xAxis: seg.startTime,
-      lineStyle: { color: tokens.modelSwitchLine, type: 'dashed', width: +(1.25 * s).toFixed(1) },
-      label: {
-        show: true,
-        rotate: 0,
-        formatter: '{b}',
-        position: 'end',
-        align: nearLeft ? 'left' : nearRight || hasSoonNow ? 'right' : 'center',
-        color: tokens.modelSwitchLabel,
-        backgroundColor: tokens.tooltipBg,
-        borderColor: tokens.modelSwitchLine,
-        borderWidth: 1,
-        borderRadius: 4,
-        padding: [Math.round(2 * s), Math.round(6 * s)],
-        fontSize: badgeFont,
-        fontWeight: 600,
-        distance: Math.round((8 + switchTier * 22) * s),
+      lineStyle: {
+        color: tokens.modelSwitchLine,
+        type: 'dashed',
+        width: +(1.25 * s).toFixed(1),
+        opacity: showLabel ? 0.9 : 0.55,
       },
+      label: showLabel
+        ? {
+            show: true,
+            rotate: 0,
+            formatter: '{b}',
+            position: 'end',
+            align,
+            color: tokens.modelSwitchLabel,
+            backgroundColor: tokens.tooltipBg,
+            borderColor: tokens.modelSwitchLine,
+            borderWidth: 1,
+            borderRadius: 4,
+            padding: [Math.round(2 * s), Math.round(6 * s)],
+            fontSize: badgeFont,
+            fontWeight: 600,
+            distance: Math.round((8 + tier * 24) * s),
+          }
+        : {
+            show: false,
+            rotate: 0,
+          },
     })
   }
 
@@ -499,7 +648,7 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
         if (ts === undefined) return ''
         const point = pointMap.get(ts) ?? findNearestPoint(points, ts)
         if (!point) return ''
-        return formatTrajectoryTooltip(point, labels, tokens, inShiftAlerts)
+        return formatTrajectoryTooltip(point, labels, tokens, inShiftAlerts, segments, simNow)
       },
     },
     legend: {
@@ -509,12 +658,26 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
       itemWidth: Math.round(20 * s),
       itemHeight: Math.round(9 * s),
       itemGap: Math.round(14 * s),
+      data: [
+        { name: labels.targetSeries },
+        { name: labels.projectionSeries },
+        { name: labels.actualSeries },
+        {
+          name: labels.changeoverArea,
+          icon: 'roundRect',
+          itemStyle: {
+            color: tokens.changeoverLegendFill,
+            borderColor: tokens.changeoverLine,
+            borderWidth: 1,
+          },
+        },
+      ],
     },
     grid: {
-      top: Math.round(76 * s),
+      top: Math.round(84 * s),
       left: Math.round(62 * s),
       right: Math.round(28 * s),
-      bottom: Math.round(34 * s),
+      bottom: Math.round(30 * s),
     },
     xAxis: {
       type: 'time',
@@ -554,20 +717,6 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
         lineStyle: { type: 'dashed', width: +(2 * s).toFixed(1), color: tokens.targetLine },
         itemStyle: { color: tokens.targetLine },
         data: targetData,
-        markArea: {
-          silent: true,
-          z: 1,
-          itemStyle: { color: tokens.changeoverArea },
-          label: {
-            rotate: 0,
-            color: tokens.changeoverLabel,
-            fontSize: badgeFont,
-            fontWeight: 600,
-            position: 'insideBottom',
-            distance: Math.round(6 * s),
-          },
-          data: changeoverMarkAreas as NonNullable<LineSeriesOption['markArea']>['data'],
-        },
         markLine: {
           symbol: ['none', 'none'],
           silent: true,
@@ -634,6 +783,35 @@ export function buildTrajectoryOption(input: TrajectoryChartInput): TrajectoryCh
             borderWidth: Math.max(2, Math.round(2 * s)),
           },
           data: lagMarkPoints,
+        },
+      },
+      {
+        name: labels.changeoverArea,
+        type: 'line',
+        z: 1,
+        silent: true,
+        symbol: 'none',
+        tooltip: { show: false },
+        lineStyle: { width: 0, opacity: 0 },
+        itemStyle: {
+          color: tokens.changeoverLegendFill,
+          borderColor: tokens.changeoverLine,
+          borderWidth: 1,
+        },
+        data: [[shift.shiftStartTime, null]],
+        markArea: {
+          silent: true,
+          z: 1,
+          itemStyle: { color: tokens.changeoverArea },
+          label: {
+            rotate: 0,
+            color: tokens.changeoverLabel,
+            fontSize: badgeFont,
+            fontWeight: 600,
+            position: 'insideBottom',
+            distance: Math.round(6 * s),
+          },
+          data: changeoverMarkAreas as NonNullable<LineSeriesOption['markArea']>['data'],
         },
       },
     ],

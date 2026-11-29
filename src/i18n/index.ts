@@ -77,6 +77,7 @@ export function buildLocalizedChartLabels(t: TFunction): TrajectoryChartLabels {
     tooltipVariance: t('chart.tooltipVariance'),
     tooltipModel: t('chart.tooltipModel'),
     tooltipCycle: t('chart.tooltipCycle'),
+    tooltipChangeoverWindow: t('chart.tooltipChangeoverWindow'),
     tooltipAlerts: t('chart.tooltipAlerts'),
     segmentKinds: {
       STANDBY: t('chart.segmentKinds.STANDBY'),

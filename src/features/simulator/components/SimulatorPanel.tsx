@@ -63,7 +63,7 @@ export function SimulatorPanel({
 
   return (
     <aside
-      className="fixed bottom-6 left-6 z-40 max-w-[calc(100vw-8rem)]"
+      className="fixed bottom-4 left-6 z-40 max-w-[calc(100vw-8rem)]"
       aria-label={t('simulator.title')}
     >
       <div className="rounded-xl border border-border bg-card/95 shadow-lg backdrop-blur-sm">

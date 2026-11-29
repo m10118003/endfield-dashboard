@@ -93,7 +93,7 @@ export function ProductionTrajectoryChart({
   )
 
   return (
-    <div ref={containerRef} className={className ?? 'h-full w-full min-h-[340px]'}>
+    <div ref={containerRef} className={className ?? 'h-full w-full min-h-[260px]'}>
       <ReactEChartsCore
         ref={chartRef}
         echarts={echarts}

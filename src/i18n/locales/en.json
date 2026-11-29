@@ -87,6 +87,7 @@
     "tooltipVariance": "Variance",
     "tooltipModel": "Model",
     "tooltipCycle": "Takt",
+    "tooltipChangeoverWindow": "Changeover Window",
     "tooltipAlerts": "Alerts",
     "timelineTitle": "Shift Events:",
     "timelineActive": "Open",
@@ -127,6 +128,7 @@
     "resolveButton": "Resolve",
     "outboxSectionTitle": "Offline Outbox ({{pending}} pending · {{failed}} failed)",
     "retryFailedButton": "Retry Failed Items",
+    "bannerNormalTitle": "Line running normally · No open alerts",
     "bannerStoppedTitle": "LINE STOPPED ({{count}} open alert(s))",
     "bannerWarningTitle": "LINE WARNING ({{count}} open alert(s))"
   },

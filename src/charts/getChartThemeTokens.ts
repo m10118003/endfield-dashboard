@@ -17,6 +17,7 @@ export interface ChartThemeTokens {
   actualAreaTop: string
   actualAreaBottom: string
   changeoverArea: string
+  changeoverLegendFill: string
   changeoverLabel: string
   changeoverLine: string
   modelSwitchLine: string
@@ -45,6 +46,7 @@ const DARK_TOKENS: ChartThemeTokens = {
   actualAreaTop: 'rgba(16, 185, 129, 0.22)',
   actualAreaBottom: 'rgba(16, 185, 129, 0.01)',
   changeoverArea: 'rgba(251, 191, 36, 0.14)',
+  changeoverLegendFill: 'rgba(251, 191, 36, 0.34)',
   changeoverLabel: '#fcd34d',
   changeoverLine: '#f59e0b',
   modelSwitchLine: '#818cf8',
@@ -79,6 +81,7 @@ const DAYLIGHT_TOKENS: ChartThemeTokens = {
   actualAreaTop: 'rgba(5, 150, 105, 0.18)',
   actualAreaBottom: 'rgba(5, 150, 105, 0.01)',
   changeoverArea: 'rgba(217, 119, 6, 0.12)',
+  changeoverLegendFill: 'rgba(217, 119, 6, 0.28)',
   changeoverLabel: '#b45309',
   changeoverLine: '#d97706',
   modelSwitchLine: '#4f46e5',

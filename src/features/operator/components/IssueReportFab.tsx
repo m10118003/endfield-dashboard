@@ -119,7 +119,7 @@ export function IssueReportFab({
         <Button
           type="button"
           aria-label={t('issues.fabAria')}
-          className={`fixed right-6 bottom-6 z-40 h-14 min-w-14 gap-2 rounded-full px-5 shadow-lg transition-transform hover:scale-[1.02] active:scale-[0.98] ${
+          className={`fixed right-6 bottom-4 z-40 h-14 min-w-14 gap-2 rounded-full px-5 shadow-lg transition-transform hover:scale-[1.02] active:scale-[0.98] ${
             hasStopping
               ? 'bg-destructive text-white hover:bg-destructive/90'
               : 'bg-primary text-primary-foreground hover:bg-primary/90'
@@ -138,7 +138,10 @@ export function IssueReportFab({
         </Button>
       </SheetTrigger>
 
-      <SheetContent side="right" className="flex w-full flex-col overflow-y-auto sm:max-w-lg">
+      <SheetContent
+        side="right"
+        className="flex w-full flex-col overflow-y-auto overscroll-contain sm:max-w-lg"
+      >
         <SheetHeader>
           <SheetTitle id={formTitleId}>{t('issues.reportTitle')}</SheetTitle>
           <SheetDescription>{t('issues.reportDesc')}</SheetDescription>

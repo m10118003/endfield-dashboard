@@ -115,6 +115,32 @@ describe('AndonStore — useSyncExternalStore、跨分頁同步、離線佇列�
     cleanup()
   })
 
+  it('Simulator 連續點擊 5 次「模擬班中換型」：每段皆保留合理生產間隔與 10 分鐘換線，絕不擠在同一分鐘', () => {
+    const { operator, cleanup } = createPair()
+
+    for (let i = 0; i < 5; i++) {
+      expect(operator.simulateMidShiftSwitch()).toBe(true)
+    }
+
+    const snap = operator.getSnapshot()
+    const prodSegs = snap.lineState.ctx.segments.filter((s) => s.kind === 'PRODUCTION')
+    const coSegs = snap.lineState.ctx.segments.filter((s) => s.kind === 'CHANGEOVER')
+
+    // Demo 原有 2 段生產 + 5 次換型 = 7 段生產；原有 1 段換線 + 5 次 = 6 段換線
+    expect(prodSegs).toHaveLength(7)
+    expect(coSegs).toHaveLength(6)
+
+    for (const co of coSegs) {
+      expect(co.endTime! - co.startTime).toBe(10 * 60_000)
+    }
+    // 連續換型間距至少 30 分鐘（20m 生產 + 10m 換線），且最新機型已推進可見產出斜率
+    for (let i = 1; i < prodSegs.length; i++) {
+      expect(prodSegs[i]!.startTime - prodSegs[i - 1]!.startTime).toBeGreaterThanOrEqual(30 * 60_000)
+    }
+    expect(snap.simNow - prodSegs.at(-1)!.startTime).toBeGreaterThanOrEqual(15 * 60_000)
+    cleanup()
+  })
+
   it('Simulator 倒數 5 秒換班：強制 1x、5 秒後自動結算 SHIFT_ENDED 並產出分段明細摘要', () => {
     const { operator, advanceReal, cleanup } = createPair()
     operator.setSpeed(30)

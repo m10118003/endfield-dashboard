@@ -187,6 +187,12 @@
     font-size: calc(clamp(14px, 0.42vw + 8.5px, 19px) * var(--ui-scale, 1));
     scrollbar-color: var(--border) transparent;
     scrollbar-width: thin;
+    scrollbar-gutter: stable;
+  }
+  /* 防止 Radix Sheet / Dialog 開關時 react-remove-scroll 補白造成版面水平抖動 */
+  body[data-scroll-locked] {
+    margin-right: 0 !important;
+    padding-right: 0 !important;
   }
   /* 全域按鈕與可互動元件手型回饋（Tailwind v4） */
   button:not(:disabled),

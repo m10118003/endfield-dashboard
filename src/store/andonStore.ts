@@ -476,9 +476,18 @@ export class AndonStore {
     this.emit()
   }
 
-  /** 一鍵模擬班中換型：依 Q7-A 自動插入 10 分鐘 CHANGEOVER 水平段並切換下一機型 */
+  /**
+   * 一鍵模擬班中換型：依 Q7-A 自動插入 10 分鐘 CHANGEOVER 水平段並切換下一機型。
+   * 先確保前段生產有合理間隔（至少 20 分鐘）再插入 10 分鐘換線，並推進 15 分鐘新機型斜率，
+   * 避免連續點擊時把多筆換線擠在同一分鐘區間。
+   */
   simulateMidShiftSwitch(): boolean {
     const nowReal = this.realNow()
+    const MIN_PRE_SWITCH_RUN_MS = 20 * 60_000
+    const CHANGEOVER_DURATION_MS = 10 * 60_000
+    const POST_SWITCH_RUN_MS = 15 * 60_000
+    const MIN_SHIFT_TAIL_MS = 5 * 60_000
+
     const currentId =
       this.lineState.status === 'RUNNING'
         ? this.lineState.current.modelId
@@ -489,20 +498,64 @@ export class AndonStore {
     const currentIdx = PRODUCT_MODELS.findIndex((m) => m.id === currentId)
     const nextModel = PRODUCT_MODELS[(currentIdx + 1) % PRODUCT_MODELS.length]!
 
-    const startChangeAt = Math.min(
-      Math.max(this.simNow, this.lineState.ctx.lastEventAt),
-      this.lineState.ctx.shift.shiftEndTime - 15 * 60_000,
-    )
-    const completeAt = startChangeAt + 10 * 60_000
+    const shiftEnd = this.lineState.ctx.shift.shiftEndTime
+    const baseNow = Math.max(this.simNow, this.lineState.ctx.lastEventAt)
+
+    const synthesizeProduction = (
+      state: LineState,
+      fromAt: number,
+      toAt: number,
+      cycleSeconds: number,
+    ): LineState => {
+      if (state.status !== 'RUNNING' || toAt <= fromAt) return state
+      const elapsedSec = (toAt - fromAt) / 1000
+      const qty = Math.floor((elapsedSec / cycleSeconds) * 0.96)
+      if (qty <= 0) return state
+      return transition(state, { type: 'PRODUCE', at: toAt, quantity: qty })
+    }
 
     let next = this.lineState
+    let finalSimNow = baseNow
+
     if (next.status === 'STANDBY') {
+      if (baseNow >= shiftEnd - MIN_SHIFT_TAIL_MS) return false
       next = transition(next, {
         type: 'START_PRODUCTION',
-        at: startChangeAt,
+        at: baseNow,
         modelId: nextModel.id,
       })
+      const postRunAt = Math.min(baseNow + POST_SWITCH_RUN_MS, shiftEnd - MIN_SHIFT_TAIL_MS)
+      if (postRunAt > baseNow) {
+        next = synthesizeProduction(next, baseNow, postRunAt, nextModel.defaultCycleSeconds)
+        finalSimNow = postRunAt
+      }
+      this.clock = jumpTo(this.clock, finalSimNow, nowReal)
+      this.simNow = finalSimNow
+      this.lastProduceAt = finalSimNow
     } else if (next.status === 'RUNNING') {
+      const currentSeg = next.ctx.segments.at(-1)
+      const currentSegStart = currentSeg ? currentSeg.startTime : baseNow
+      const desiredStart = Math.max(baseNow, currentSegStart + MIN_PRE_SWITCH_RUN_MS)
+      const latestChangeStart = shiftEnd - CHANGEOVER_DURATION_MS - MIN_SHIFT_TAIL_MS
+      const startChangeAt =
+        desiredStart <= latestChangeStart
+          ? desiredStart
+          : baseNow <= latestChangeStart
+            ? baseNow
+            : null
+
+      if (startChangeAt === null) return false
+
+      if (startChangeAt > this.lastProduceAt) {
+        next = synthesizeProduction(
+          next,
+          this.lastProduceAt,
+          startChangeAt,
+          next.current.cycleSeconds,
+        )
+      }
+
+      const completeAt = startChangeAt + CHANGEOVER_DURATION_MS
       next = transition(next, {
         type: 'CHANGE_MODEL',
         at: startChangeAt,
@@ -510,14 +563,29 @@ export class AndonStore {
         mode: 'CHANGEOVER',
       })
       next = transition(next, { type: 'COMPLETE_CHANGEOVER', at: completeAt })
-      this.clock = jumpTo(this.clock, completeAt, nowReal)
-      this.simNow = completeAt
-      this.lastProduceAt = completeAt
+
+      const postRunAt = Math.min(completeAt + POST_SWITCH_RUN_MS, shiftEnd - MIN_SHIFT_TAIL_MS)
+      finalSimNow = postRunAt > completeAt ? postRunAt : completeAt
+      if (finalSimNow > completeAt) {
+        next = synthesizeProduction(next, completeAt, finalSimNow, nextModel.defaultCycleSeconds)
+      }
+
+      this.clock = jumpTo(this.clock, finalSimNow, nowReal)
+      this.simNow = finalSimNow
+      this.lastProduceAt = finalSimNow
     } else if (next.status === 'CHANGEOVER') {
+      const completeAt = Math.min(baseNow + CHANGEOVER_DURATION_MS, shiftEnd - MIN_SHIFT_TAIL_MS)
+      if (completeAt <= baseNow) return false
+      const pendingCycle = next.pending.cycleSeconds
       next = transition(next, { type: 'COMPLETE_CHANGEOVER', at: completeAt })
-      this.clock = jumpTo(this.clock, completeAt, nowReal)
-      this.simNow = completeAt
-      this.lastProduceAt = completeAt
+      const postRunAt = Math.min(completeAt + POST_SWITCH_RUN_MS, shiftEnd - MIN_SHIFT_TAIL_MS)
+      finalSimNow = postRunAt > completeAt ? postRunAt : completeAt
+      if (finalSimNow > completeAt) {
+        next = synthesizeProduction(next, completeAt, finalSimNow, pendingCycle)
+      }
+      this.clock = jumpTo(this.clock, finalSimNow, nowReal)
+      this.simNow = finalSimNow
+      this.lastProduceAt = finalSimNow
     } else {
       return false
     }
